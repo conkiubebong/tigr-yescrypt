@@ -12,7 +12,7 @@
 
 from sha256 import sha256
 from hmac_pbkdf2 import hmac_sha256, pbkdf2_hmac_sha256, pbkdf2_hmac_sha256_into
-from yescrypt.yescrypt_lib.mix.romix_rw import smix_rw_single_lane
+from romix_rw import smix_rw_single_lane
 
 # One list element per character of `s`, holding its code point. That equals
 # the byte string only for ASCII text, which is all it is used for: the fixed

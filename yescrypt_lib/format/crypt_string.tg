@@ -37,9 +37,9 @@
 #
 # sha256 (used by the KDF) is tigr-sha256's (a dependency).
 
-from yescrypt.yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
-from yescrypt.yescrypt_lib.kdf.yescrypt import yescrypt_kdf
-from yescrypt.yescrypt_lib.format.yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
+from yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
+from yescrypt import yescrypt_kdf
+from yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
 
 # Status codes returned by yescrypt_check and carried in YescryptSetting.
 YC_OK = 0           # parsed / password matches

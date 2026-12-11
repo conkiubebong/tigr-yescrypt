@@ -1,0 +1,8 @@
+# Compatibility entry for crypt_string.
+from yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
+from yescrypt import yescrypt_kdf
+from yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
+from yescrypt_lib.format.crypt_string import YC_OK, YC_MISMATCH, YC_MALFORMED, YC_UNSUPPORTED, YC_FLAVOR_RW_DEFAULTS, YC_MAX_SALT_BYTES, YC_HASH_BYTES, YC_HASH_CHARS
+from yescrypt_lib.format.crypt_string import YC_MAX_V_BYTES, yescrypt_status_name, utf8_bytes, crypt64_encode, crypt64_decode, crypt64_failed, crypt64_decode_hex, param_field_len
+from yescrypt_lib.format.crypt_string import read_param, find_dollar, YescryptSetting, yescrypt_unsupported_reason, yescrypt_parse, yescrypt_raw_hash_hex, yescrypt_crypt_bytes, yescrypt_crypt
+from yescrypt_lib.format.crypt_string import yescrypt_make_setting, yescrypt_hash_password, yescrypt_hash_password_debian_default, bytes_diff_count, yescrypt_check_bytes, yescrypt_check, yescrypt_verify

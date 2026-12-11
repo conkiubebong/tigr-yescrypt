@@ -1,0 +1,2 @@
+# Compatibility entry for yescrypt_mcf_params.
+from yescrypt_lib.format.yescrypt_mcf_params import ITOA64_ALPHABET, itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
