@@ -15,7 +15,7 @@
 # 2026-12-02: dependencies are imported (same-directory imports work now).
 
 from salsa20 import le32_from_bytes, blockmix_salsa8_into
-from hmac_pbkdf2 import hmac_sha256_into
+from yescrypt.yescrypt_lib.kdf.hmac_pbkdf2 import hmac_sha256_into
 from pwxform import block64_to_u64_8, blockmix_pwxform_into
 
 SBYTES_LEN = 12288

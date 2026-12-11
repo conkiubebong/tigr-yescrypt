@@ -1,4 +1,0 @@
-# Compatibility entry for pwxform.
-from salsa20 import le32_from_bytes, u32_to_le_bytes_into, block_to_words, words_to_block_into, salsa_core
-from yescrypt_lib.mix.pwxform import PWXSIMPLE, PWXGATHER, PWXROUNDS, SBOX_SLOTS, SBOX_TABLE_U64, SBOX_TOTAL_U64, SMASK, bytes_to_u64_le
-from yescrypt_lib.mix.pwxform import u64_to_le_bytes_into, u32_pair_to_u64, block64_to_u64_8, u64_8_to_block_into, xor_u64_8, pwxform, blockmix_pwxform_into

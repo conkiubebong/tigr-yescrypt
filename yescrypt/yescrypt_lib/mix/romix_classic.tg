@@ -12,7 +12,7 @@
 # 2026-12-02: dependencies are imported (same-directory imports work now).
 
 from salsa20 import le32_from_bytes, blockmix_salsa8_into
-from hmac_pbkdf2 import pbkdf2_hmac_sha256
+from yescrypt.yescrypt_lib.kdf.hmac_pbkdf2 import pbkdf2_hmac_sha256
 
 # Integerify(X): per RFC 7914, "the last 64-byte block of X, interpreted as
 # a little-endian integer, mod N". Since N here is always a power of two

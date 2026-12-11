@@ -22,15 +22,7 @@
     }
   },
   "imports": [
-    "yescrypt_lib",
-    "crypt_string",
-    "hmac_pbkdf2",
-    "pwxform",
-    "romix_classic",
-    "romix_rw",
-    "salsa20",
-    "yescrypt",
-    "yescrypt_mcf_params"
+    "yescrypt"
   ],
   "verified_targets": [
     "windows-x64",

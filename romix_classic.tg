@@ -1,4 +1,0 @@
-# Compatibility entry for romix_classic.
-from salsa20 import le32_from_bytes, blockmix_salsa8_into
-from hmac_pbkdf2 import pbkdf2_hmac_sha256
-from yescrypt_lib.mix.romix_classic import integerify_mod_classic, smix_classic_into, smix_classic_nloop_into, scrypt_classic

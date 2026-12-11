@@ -1,5 +1,0 @@
-# Compatibility entry for yescrypt.
-from sha256 import sha256
-from hmac_pbkdf2 import hmac_sha256, pbkdf2_hmac_sha256, pbkdf2_hmac_sha256_into
-from romix_rw import smix_rw_single_lane
-from yescrypt_lib.kdf.yescrypt import yescrypt_ascii_bytes, yescrypt_body_rw, apply_scram_into, yescrypt_kdf

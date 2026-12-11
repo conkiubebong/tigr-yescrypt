@@ -1,3 +1,0 @@
-# Compatibility entry for salsa20.
-from yescrypt_lib.mix.salsa20 import rotl32, le32_from_bytes, u32_to_le_bytes_into, block_to_words, words_to_block_into, quarter_round, double_round, salsa_core
-from yescrypt_lib.mix.salsa20 import xor_block_words, blockmix_salsa8_into
