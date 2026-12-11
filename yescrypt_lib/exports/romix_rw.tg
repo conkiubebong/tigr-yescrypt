@@ -1,0 +1,6 @@
+# Compatibility entry for romix_rw.
+from salsa20 import le32_from_bytes, blockmix_salsa8_into
+from hmac_pbkdf2 import hmac_sha256_into
+from pwxform import block64_to_u64_8, blockmix_pwxform_into
+from yescrypt_lib.mix.romix_rw import SBYTES_LEN, prev_pow2, ceil_div, round_up_even, compute_nloop_all_rw, integerify_mod, seed_sbox_from_lane, hmac_rekey_sha
+from yescrypt_lib.mix.romix_rw import smix1_rw_into, smix2_rw_into, smix_rw_single_lane

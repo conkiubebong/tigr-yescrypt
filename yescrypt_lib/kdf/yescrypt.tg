@@ -1,0 +1,101 @@
+# Top-level yescrypt KDF orchestration (RW mode, p=1 only - see
+# romix_rw.tg's header for why p=1 is the scoped target): the HMAC
+# pre-keying, the pre-hash pass (for large cost parameters), and the final
+# SCRAM-style ClientKey/StoredKey derivation. Checked against the Openwall
+# reference (yescrypt-ref.c: yescrypt_kdf_body/yescrypt_kdf) and verified
+# against its TESTS-OK vectors - see README.md.
+#
+# 2026-12-02: dependencies are imported, so "from yescrypt import
+# yescrypt_kdf" is enough to get the whole KDF. SHA-256 is tigr-sha256's
+# sha256.tg and the hex/byte helpers are tigr-bytesutil's; both directories
+# must be on TIGR_PATH (see README.md). This directory has no copies of them.
+
+from sha256 import sha256
+from hmac_pbkdf2 import hmac_sha256, pbkdf2_hmac_sha256, pbkdf2_hmac_sha256_into
+from romix_rw import smix_rw_single_lane
+
+# One list element per character of `s`, holding its code point. That equals
+# the byte string only for ASCII text, which is all it is used for: the fixed
+# labels below ("yescrypt", "yescrypt-prehash", "Client Key") and ASCII test
+# inputs. Passwords go through crypt_string.tg's utf8_bytes instead. This was
+# `str_to_bytes` in this directory's former private sha256.tg; tigr-sha256
+# has no such helper, and a code-point function is not a general-purpose
+# "string to bytes", so it stays here under a library-prefixed name.
+def yescrypt_ascii_bytes(s: str) -> list[int]:
+    out: list[int] = []
+    for ch in s:
+        out.append(ord(ch))
+    return out
+
+def yescrypt_body_rw(passwd_in: list[int], salt: list[int], n: int, r: int, t_cost: int, prehash: bool, dklen: int) -> list[int]:
+    key_label: list[int] = []
+    if prehash:
+        key_label = yescrypt_ascii_bytes("yescrypt-prehash")
+    else:
+        key_label = yescrypt_ascii_bytes("yescrypt")
+    sha = hmac_sha256(key_label, passwd_in)
+
+    block_bytes = 128 * r
+    b = pbkdf2_hmac_sha256(sha, salt, 1, block_bytes)
+
+    sha2: list[int] = []
+    i = 0
+    while i < 32:
+        sha2.append(b[i])
+        i = i + 1
+
+    smix_rw_single_lane(b, r, n, t_cost, sha2)
+
+    dk: list[int] = []
+    i = 0
+    while i < 32:
+        dk.append(0)
+        i = i + 1
+    if dklen < 32:
+        pbkdf2_hmac_sha256_into(sha2, b, 1, 32, dk)
+
+    out = pbkdf2_hmac_sha256(sha2, b, 1, dklen)
+
+    if not prehash:
+        apply_scram_into(dklen, dk, out)
+
+    return out
+
+# Factored into its own function so the conditionally-only-sometimes-taken
+# `if not prehash:` branch in yescrypt_body_rw never itself declares an
+# owned list[...] value (base/client_key_msg/client_key/stored_key) that
+# would be "owned on some paths but not others" at that function's own
+# scope exit - KNOWN_COMPILER_GAPS.md gap #16. Calling this as a bare
+# statement introduces no new owned bindings in the caller.
+def apply_scram_into(dklen: int, dk: list[int], out: list[int]) -> None:
+    base: list[int] = []
+    i = 0
+    while i < 32:
+        if dklen < 32:
+            base.append(dk[i])
+        else:
+            base.append(out[i])
+        i = i + 1
+    client_key_msg = yescrypt_ascii_bytes("Client Key")
+    client_key = hmac_sha256(base, client_key_msg)
+    stored_key = sha256(client_key)
+    clen = dklen
+    if clen > 32:
+        clen = 32
+    i = 0
+    while i < clen:
+        out[i] = stored_key[i]
+        i = i + 1
+
+# yescrypt(passwd, salt, N, r, p=1, t, dklen): the public KDF entry point.
+# `g`/NROM are not supported (matches the real crate's own TODO/rejection
+# of g!=0 and NROM - not needed for Debian's default settings).
+def yescrypt_kdf(passwd: list[int], salt: list[int], n: int, r: int, t_cost: int, dklen: int) -> list[int]:
+    needs_prehash = n >= 0x100 and n * r >= 0x20000
+    if needs_prehash:
+        pre_n = n // 64
+        dk = yescrypt_body_rw(passwd, salt, pre_n, r, 0, True, 32)
+        result = yescrypt_body_rw(dk, salt, n, r, t_cost, False, dklen)
+        return result
+    result2 = yescrypt_body_rw(passwd, salt, n, r, t_cost, False, dklen)
+    return result2

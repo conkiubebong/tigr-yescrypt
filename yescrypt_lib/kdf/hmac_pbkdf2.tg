@@ -1,0 +1,182 @@
+# Pure-Tigr HMAC-SHA256 (RFC 2104) and PBKDF2-HMAC-SHA256 (RFC 8018), built on
+# sha256.tg's from-scratch SHA-256 over list[int] byte buffers (binary-safe -
+# see sha256.tg's header comment for why the `crypto.sha256` builtin can't be
+# used here: it only accepts a lossy-UTF-8 `str`, see KNOWN_COMPILER_GAPS.md
+# gap #9). Tigr has no builtin HMAC or PBKDF2 (confirmed: no "hmac"/"pbkdf2"
+# string appears in tigr_sema/src/call.rs or tigr_eval/src/lib.rs), so both
+# are implemented here from their standard, well-specified constructions -
+# this part is NOT yescrypt-specific and carries high confidence.
+#
+# This file is written to be hand-concatenated after sha256.tg (no working
+# multi-file import yet - KNOWN_COMPILER_GAPS.md gap #2); it calls sha256(),
+# to_hex(), str_to_bytes() defined there.
+#
+# 2026-12-02: now a real module - same-directory imports work, so the
+# dependency is imported instead of hand-concatenated. Later the same day:
+# `sha256` is tigr-sha256's sha256.tg, found through TIGR_PATH (which must
+# also list tigr-bytesutil, that module's own dependency); this directory no
+# longer has a sha256.tg, hexcodec.tg or byteints.tg of its own.
+
+from sha256 import sha256
+
+SHA256_BLOCK_SIZE = 64
+SHA256_OUT_LEN = 32
+
+# Writes sha256(data) into the caller's pre-allocated 32+-byte `out` buffer
+# by index-copy instead of returning a fresh list - see
+# KNOWN_COMPILER_GAPS.md gap #16: binding/rebinding an owned list[...] name
+# conditionally (e.g. only inside one branch of an if/else, as a would-be
+# `hashed = sha256(key)` local) trips the ownership checker at the
+# function's scope exit even when every branch's use of it is otherwise
+# self-contained. A bare call (no assignment) writing into an
+# already-and-unconditionally-owned buffer avoids it entirely - same
+# pattern as tigr-argon2's `blake2b_into` helper.
+def sha256_into(data: list[int], out: list[int]) -> None:
+    computed = sha256(data)
+    i = 0
+    while i < SHA256_OUT_LEN:
+        out[i] = computed[i]
+        i = i + 1
+
+def hmac_sha256(key: list[int], message: list[int]) -> list[int]:
+    key_len = len(key)
+    key_block: list[int] = []
+    i = 0
+    while i < SHA256_BLOCK_SIZE:
+        key_block.append(0)
+        i = i + 1
+    if key_len > SHA256_BLOCK_SIZE:
+        sha256_into(key, key_block)
+    else:
+        i = 0
+        while i < key_len:
+            key_block[i] = key[i]
+            i = i + 1
+
+    i_key_pad: list[int] = []
+    o_key_pad: list[int] = []
+    i = 0
+    while i < SHA256_BLOCK_SIZE:
+        i_key_pad.append(key_block[i] ^ 0x36)
+        o_key_pad.append(key_block[i] ^ 0x5c)
+        i = i + 1
+
+    inner_input: list[int] = []
+    i = 0
+    while i < SHA256_BLOCK_SIZE:
+        inner_input.append(i_key_pad[i])
+        i = i + 1
+    i = 0
+    msg_len = len(message)
+    while i < msg_len:
+        inner_input.append(message[i])
+        i = i + 1
+    inner_hash = sha256(inner_input)
+
+    outer_input: list[int] = []
+    i = 0
+    while i < SHA256_BLOCK_SIZE:
+        outer_input.append(o_key_pad[i])
+        i = i + 1
+    i = 0
+    while i < SHA256_OUT_LEN:
+        outer_input.append(inner_hash[i])
+        i = i + 1
+    return sha256(outer_input)
+
+def be32_append(v: int, out: list[int]) -> None:
+    out.append((v >> 24) & 0xFF)
+    out.append((v >> 16) & 0xFF)
+    out.append((v >> 8) & 0xFF)
+    out.append(v & 0xFF)
+
+# Writes hmac_sha256(key, message) into the caller's pre-allocated 32-byte
+# `out` buffer by index-copy (bare-call pattern, see sha256_into above).
+# `message` may alias `out` safely: the full HMAC is computed into a fresh
+# local before anything is written back, just like tigr-argon2's
+# `blake2b_into(v, 64, v)` call.
+def hmac_sha256_into(key: list[int], message: list[int], out: list[int]) -> None:
+    computed = hmac_sha256(key, message)
+    i = 0
+    while i < SHA256_OUT_LEN:
+        out[i] = computed[i]
+        i = i + 1
+
+# PBKDF2-HMAC-SHA256(password, salt, iterations, dklen) per RFC 8018 section
+# 5.2. yescrypt's own uses (see yescrypt.tg) always call this with
+# iterations=1, but the general (possibly-many-iterations) form is
+# implemented for correctness/completeness since it's no harder.
+#
+# All loop-carried byte buffers below (`salt_and_index`, `u`, `t`) are
+# pre-allocated exactly once, before the loop that would otherwise rebind
+# them, and are only ever mutated in place by index-assignment or by a
+# bare `..._into(...)` call - see KNOWN_COMPILER_GAPS.md gap #16.
+def pbkdf2_hmac_sha256(password: list[int], salt: list[int], iterations: int, dklen: int) -> list[int]:
+    num_blocks = (dklen + SHA256_OUT_LEN - 1) // SHA256_OUT_LEN
+    salt_len = len(salt)
+
+    salt_and_index: list[int] = []
+    i = 0
+    while i < salt_len:
+        salt_and_index.append(salt[i])
+        i = i + 1
+    salt_and_index.append(0)
+    salt_and_index.append(0)
+    salt_and_index.append(0)
+    salt_and_index.append(0)
+
+    u: list[int] = []
+    t: list[int] = []
+    i = 0
+    while i < SHA256_OUT_LEN:
+        u.append(0)
+        t.append(0)
+        i = i + 1
+
+    dk: list[int] = []
+    block_index = 1
+    while block_index <= num_blocks:
+        salt_and_index[salt_len + 0] = (block_index >> 24) & 0xFF
+        salt_and_index[salt_len + 1] = (block_index >> 16) & 0xFF
+        salt_and_index[salt_len + 2] = (block_index >> 8) & 0xFF
+        salt_and_index[salt_len + 3] = block_index & 0xFF
+
+        hmac_sha256_into(password, salt_and_index, u)
+        i = 0
+        while i < SHA256_OUT_LEN:
+            t[i] = u[i]
+            i = i + 1
+
+        iter_i = 1
+        while iter_i < iterations:
+            hmac_sha256_into(password, u, u)
+            i = 0
+            while i < SHA256_OUT_LEN:
+                t[i] = t[i] ^ u[i]
+                i = i + 1
+            iter_i = iter_i + 1
+
+        i = 0
+        while i < SHA256_OUT_LEN:
+            dk.append(t[i])
+            i = i + 1
+        block_index = block_index + 1
+
+    out: list[int] = []
+    i = 0
+    while i < dklen:
+        out.append(dk[i])
+        i = i + 1
+    return out
+
+# Writes pbkdf2_hmac_sha256(password, salt, iterations, dklen) into the
+# caller's pre-allocated `out` (length >= dklen) via index-copy - bare-call
+# pattern, see sha256_into's header comment / KNOWN_COMPILER_GAPS.md gap
+# #16 (needed so callers can fill a conditionally-sized buffer without
+# rebinding it inside an if/else branch).
+def pbkdf2_hmac_sha256_into(password: list[int], salt: list[int], iterations: int, dklen: int, out: list[int]) -> None:
+    computed = pbkdf2_hmac_sha256(password, salt, iterations, dklen)
+    i = 0
+    while i < dklen:
+        out[i] = computed[i]
+        i = i + 1

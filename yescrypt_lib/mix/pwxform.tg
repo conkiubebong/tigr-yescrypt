@@ -1,0 +1,212 @@
+# Pure-Tigr pwxform + blockmix_pwxform - the yescrypt-RW-mode-SPECIFIC
+# S-box-based mixing function that makes yescrypt genuinely different from
+# plain scrypt (as opposed to romix_classic.tg, which IS plain scrypt).
+#
+# Checked line by line against the Openwall reference implementation
+# (yescrypt-ref.c: pwxform(), blockmix_pwxform()) and verified end to end
+# against that implementation's own TESTS-OK vectors - see README.md.
+#
+# Representation: a 64-byte pwxform block is 16 u32 words = 8 "sublane"
+# 64-bit values. Sublane index m = j*2+k for gather-lane j in 0..4,
+# simple-lane k in 0..2 (PWXGATHER=4, PWXSIMPLE=2, 4*2=8 total). The
+# reference runs pwxform on SIMD-shuffled words, so in this port's natural
+# byte order sublane m is (lo = word (10*m) mod 16, hi = word (10*m+5)
+# mod 16), NOT the sequential pair (2m, 2m+1) - see block64_to_u64_8.
+## S-box state: three logical tables s0/s1/s2, each 512 u64 entries
+# (256 slots of PWXSIMPLE=2 entries), SHARED as ONE flat `list[u64]` of
+# 1536 entries (s0/s1/s2 occupy consecutive 512-entry thirds). Rather than
+# physically swapping which list is "s0" vs "s1" vs "s2" after each
+# pwxform call (which would require rebinding owned list names across
+# calls - KNOWN_COMPILER_GAPS.md gap #16), we keep ONE physical buffer and
+# compute which physical third plays which role purely from an integer
+# call-counter `t` (the number of pwxform calls already made for this
+# lane). Scalar int rebinding across loop iterations is explicitly exempt
+# from gap #16, so `t` can just be threaded as a plain counter.
+#
+# 2026-12-02: dependencies are imported (same-directory imports work now).
+
+from salsa20 import le32_from_bytes, u32_to_le_bytes_into, block_to_words, words_to_block_into, salsa_core
+
+PWXSIMPLE = 2
+PWXGATHER = 4
+PWXROUNDS = 6
+SBOX_SLOTS = 256
+SBOX_TABLE_U64 = 512
+SBOX_TOTAL_U64 = 1536
+SMASK = 0xFF0
+
+def bytes_to_u64_le(data: list[int], offset: int) -> u64:
+    b0 = u64(data[offset])
+    b1 = u64(data[offset + 1])
+    b2 = u64(data[offset + 2])
+    b3 = u64(data[offset + 3])
+    b4 = u64(data[offset + 4])
+    b5 = u64(data[offset + 5])
+    b6 = u64(data[offset + 6])
+    b7 = u64(data[offset + 7])
+    return b0 | (b1.wrapping_shl(8)) | (b2.wrapping_shl(16)) | (b3.wrapping_shl(24)) | (b4.wrapping_shl(32)) | (b5.wrapping_shl(40)) | (b6.wrapping_shl(48)) | (b7.wrapping_shl(56))
+
+def u64_to_le_bytes_into(v: u64, out: list[int], offset: int) -> None:
+    out[offset] = int(v & u64(0xFF))
+    out[offset + 1] = int(v.wrapping_shr(8) & u64(0xFF))
+    out[offset + 2] = int(v.wrapping_shr(16) & u64(0xFF))
+    out[offset + 3] = int(v.wrapping_shr(24) & u64(0xFF))
+    out[offset + 4] = int(v.wrapping_shr(32) & u64(0xFF))
+    out[offset + 5] = int(v.wrapping_shr(40) & u64(0xFF))
+    out[offset + 6] = int(v.wrapping_shr(48) & u64(0xFF))
+    out[offset + 7] = int(v.wrapping_shr(56) & u64(0xFF))
+
+def u32_pair_to_u64(lo: u32, hi: u32) -> u64:
+    return u64(lo) | (u64(hi).wrapping_shl(32))
+
+# NATURAL-byte-order lane pairing for pwxform: the reference's (yescrypt-
+# ref.c) smix1/smix2 feed pwxform data that
+# has already been through their own "(5*i) mod 16" word permutation, and
+# pwxform itself does NOT undo that permutation before pairing up words
+# into 64-bit lanes (unlike the real crate's Salsa20 core wrapper, which
+# does undo it - see romix_rw.tg's note on why classic/WORM need no
+# shuffle at all). Expressed back in terms of this port's own NATURAL byte
+# order (since this port never shuffles anything, by design - confirmed by
+# romix_classic.tg/WORM's exact matches), lane m therefore pairs natural
+# words P(2m) and P(2m+1), where P(i) = (5*i) mod 16, as its (lo, hi)
+# halves - NOT the naively-sequential words (2m, 2m+1). Derived table
+# (word indices, byte offset = word index * 4):
+#   lane 0: words  0, 5  -> byte offsets  0, 20
+#   lane 1: words 10,15  -> byte offsets 40, 60
+#   lane 2: words  4, 9  -> byte offsets 16, 36
+#   lane 3: words 14, 3  -> byte offsets 56, 12
+#   lane 4: words  8,13  -> byte offsets 32, 52
+#   lane 5: words  2, 7  -> byte offsets  8, 28
+#   lane 6: words 12, 1  -> byte offsets 48,  4
+#   lane 7: words  6,11  -> byte offsets 24, 44
+def block64_to_u64_8(data: list[int], offset: int) -> Array[u64, 8]:
+    w: Array[u64, 8] = [
+        u32_pair_to_u64(le32_from_bytes(data, offset + 0), le32_from_bytes(data, offset + 20)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 40), le32_from_bytes(data, offset + 60)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 16), le32_from_bytes(data, offset + 36)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 56), le32_from_bytes(data, offset + 12)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 32), le32_from_bytes(data, offset + 52)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 8), le32_from_bytes(data, offset + 28)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 48), le32_from_bytes(data, offset + 4)),
+        u32_pair_to_u64(le32_from_bytes(data, offset + 24), le32_from_bytes(data, offset + 44)),
+    ]
+    return w
+
+def u64_8_to_block_into(words: Array[u64, 8], out: list[int], offset: int) -> None:
+    lo0 = u32(words[0] & u64(0xFFFFFFFF))
+    hi0 = u32(words[0].wrapping_shr(32))
+    u32_to_le_bytes_into(lo0, out, offset + 0)
+    u32_to_le_bytes_into(hi0, out, offset + 20)
+    lo1 = u32(words[1] & u64(0xFFFFFFFF))
+    hi1 = u32(words[1].wrapping_shr(32))
+    u32_to_le_bytes_into(lo1, out, offset + 40)
+    u32_to_le_bytes_into(hi1, out, offset + 60)
+    lo2 = u32(words[2] & u64(0xFFFFFFFF))
+    hi2 = u32(words[2].wrapping_shr(32))
+    u32_to_le_bytes_into(lo2, out, offset + 16)
+    u32_to_le_bytes_into(hi2, out, offset + 36)
+    lo3 = u32(words[3] & u64(0xFFFFFFFF))
+    hi3 = u32(words[3].wrapping_shr(32))
+    u32_to_le_bytes_into(lo3, out, offset + 56)
+    u32_to_le_bytes_into(hi3, out, offset + 12)
+    lo4 = u32(words[4] & u64(0xFFFFFFFF))
+    hi4 = u32(words[4].wrapping_shr(32))
+    u32_to_le_bytes_into(lo4, out, offset + 32)
+    u32_to_le_bytes_into(hi4, out, offset + 52)
+    lo5 = u32(words[5] & u64(0xFFFFFFFF))
+    hi5 = u32(words[5].wrapping_shr(32))
+    u32_to_le_bytes_into(lo5, out, offset + 8)
+    u32_to_le_bytes_into(hi5, out, offset + 28)
+    lo6 = u32(words[6] & u64(0xFFFFFFFF))
+    hi6 = u32(words[6].wrapping_shr(32))
+    u32_to_le_bytes_into(lo6, out, offset + 48)
+    u32_to_le_bytes_into(hi6, out, offset + 4)
+    lo7 = u32(words[7] & u64(0xFFFFFFFF))
+    hi7 = u32(words[7].wrapping_shr(32))
+    u32_to_le_bytes_into(lo7, out, offset + 24)
+    u32_to_le_bytes_into(hi7, out, offset + 44)
+
+def xor_u64_8(a: Array[u64, 8], b: Array[u64, 8]) -> Array[u64, 8]:
+    out: Array[u64, 8] = [
+        a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3],
+        a[4] ^ b[4], a[5] ^ b[5], a[6] ^ b[6], a[7] ^ b[7],
+    ]
+    return out
+
+# One pwxform call. `s` (length SBOX_TOTAL_U64=1536) is the lane's shared
+# S-box storage, mutated in place via index-assignment only. `t` is the
+# number of PRIOR pwxform calls for this lane (determines which physical
+# third of `s` currently plays the s0/s1/s2 role, and the s2 write
+# cursor - both derived arithmetically, never stored/rebound separately).
+def pwxform(s: list[u64], t: int, block_in: Array[u64, 8]) -> Array[u64, 8]:
+    tmod = t % 3
+    s2_third = tmod
+    s1_third = (tmod + 1) % 3
+    s0_third = (tmod + 2) % 3
+    s0_base = s0_third * SBOX_TABLE_U64
+    s1_base = s1_third * SBOX_TABLE_U64
+    s2_base = s2_third * SBOX_TABLE_U64
+
+    block = block_in
+    w = (32 * t) % SBOX_TABLE_U64
+
+    round_i = 0
+    while round_i < PWXROUNDS:
+        j = 0
+        while j < PWXGATHER:
+            base_m = j * 2
+            v0 = block[base_m]
+            xl0 = u32(v0 & u64(0xFFFFFFFF))
+            xh0 = u32(v0.wrapping_shr(32))
+            p0_idx = (int(xl0) & SMASK) // 8
+            p1_idx = (int(xh0) & SMASK) // 8
+
+            k = 0
+            while k < PWXSIMPLE:
+                m = base_m + k
+                s0v = s[s0_base + p0_idx + k]
+                s1v = s[s1_base + p1_idx + k]
+                v = block[m]
+                xl = v & u64(0xFFFFFFFF)
+                xh = v.wrapping_shr(32)
+                x = xh.wrapping_mul(xl)
+                x = x.wrapping_add(s0v)
+                x = x ^ s1v
+                block[m] = x
+                if round_i != 0 and round_i != PWXROUNDS - 1:
+                    s[s2_base + w] = x
+                    w = w + 1
+                    if w >= SBOX_TABLE_U64:
+                        w = 0
+                k = k + 1
+            j = j + 1
+        round_i = round_i + 1
+
+    return block
+
+# blockmix_pwxform over the lane buffer `buf[offset .. offset + 128*r)`,
+# mutated in place. `s`/`t` as in pwxform above; this call advances the
+# lane's pwxform-call-count by exactly `2*r` (the caller must do
+# `t = t + 2*r` itself afterward - see this file's header on why scalar
+# int threading, unlike list threading, needs no special workaround).
+def blockmix_pwxform_into(s: list[u64], t: int, buf: list[int], offset: int, r: int) -> None:
+    r1 = 2 * r
+    x = block64_to_u64_8(buf, offset + (r1 - 1) * 64)
+
+    i = 0
+    call_t = t
+    while i < r1:
+        if r1 > 1:
+            blk = block64_to_u64_8(buf, offset + i * 64)
+            x = xor_u64_8(x, blk)
+        x = pwxform(s, call_t, x)
+        call_t = call_t + 1
+        u64_8_to_block_into(x, buf, offset + i * 64)
+        i = i + 1
+
+    # Finishing pass: the last block gets one extra Salsa20/2 (one
+    # double-round) smoothing step on top of whatever pwxform left there.
+    last_offset = offset + (r1 - 1) * 64
+    last_words = block_to_words(buf, last_offset)
+    last_words = salsa_core(last_words, 1)
+    words_to_block_into(last_words, buf, last_offset)

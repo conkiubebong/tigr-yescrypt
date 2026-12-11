@@ -1,0 +1,205 @@
+# yescrypt's RW-mode ROMix (SMIX1/SMIX2 with pwxform), SCOPED TO p=1 (single
+# lane) ONLY. p=1 is the practically-relevant case: it covers every
+# available real-mode test vector (kat12-24, regression680) AND the
+# default/Debian-typical settings (p is only non-default when the "have"
+# parameter bit 0x01 is set in the MCF params segment, which Debian's
+# canonical "j9T"-style default settings do NOT set). Generalizing to
+# p>1 would add lane-splitting bookkeeping (vchunk/nchunk) without being
+# needed for the daomai-router-minios use case - documented gap, not
+# silently assumed; see this port's final report.
+#
+# Checked line by line against the Openwall reference implementation
+# (yescrypt-ref.c, smix1/smix2/smix) and verified end to end against that
+# implementation's own TESTS-OK vectors - see README.md.
+#
+# 2026-12-02: dependencies are imported (same-directory imports work now).
+
+from salsa20 import le32_from_bytes, blockmix_salsa8_into
+from hmac_pbkdf2 import hmac_sha256_into
+from pwxform import block64_to_u64_8, blockmix_pwxform_into
+
+SBYTES_LEN = 12288
+
+def prev_pow2(i: int) -> int:
+    p = 1
+    while p * 2 <= i:
+        p = p * 2
+    return p
+
+def ceil_div(a: int, b: int) -> int:
+    return (a + b - 1) // b
+
+def round_up_even(x: int) -> int:
+    if x % 2 == 0:
+        return x
+    return x + 1
+
+# yescrypt RW-mode loop-trip-count formula (t_cost = the `t` cost
+# parameter, NOT the pwxform call counter also confusingly called `t`
+# elsewhere in this file - renamed `t_cost` throughout to avoid confusion).
+def compute_nloop_all_rw(n: int, t_cost: int) -> int:
+    nloop_all = n
+    if t_cost <= 1:
+        if t_cost != 0:
+            nloop_all = nloop_all * 2
+        nloop_all = ceil_div(nloop_all, 3)
+    else:
+        nloop_all = nloop_all * (t_cost - 1)
+    return nloop_all
+
+# Integerify mod an arbitrary power-of-two `modulus` - see romix_classic.tg
+# for why only the low 32 bits of the last block matter and why no
+# crate-specific word shuffle is needed (self-consistent plain indexing).
+def integerify_mod(x: list[int], r: int, modulus: int) -> int:
+    last_block_offset = (2 * r - 1) * 64
+    w0 = le32_from_bytes(x, last_block_offset)
+    return int(w0) & (modulus - 1)
+
+# Seeds the lane's S-box (`s`, length 1536 u64). Reference: yescrypt-ref.c
+# smix(), step 18: `smix1(Bp, 1, Sbytes / 128, 0, ctx_i->S, 0, NULL, XY,
+# NULL)` - i.e. 96 steps of classic ROMix phase 1 (V[i] <- X;
+# X <- blockmix_salsa8(X)) over the FIRST 128 bytes of the lane (an r=1
+# window regardless of the lane's real r), with the S-box memory itself
+# serving as V. The final X is written back to buf[0:128), so the seed
+# pass DOES chain into the lane's main ROMix pass.
+#
+# Word order (this was the bug that kept RW mode from matching): the
+# reference's smix1/smix2 hold X in a "SIMD-shuffled" word order
+# (X[i] = B[(5*i) mod 16] per 64-byte block). Its salsa20() undoes that
+# shuffle internally, so blockmix_salsa8 on shuffled data is just a
+# relabeling of plain natural-order BlockMix - which is what this port's
+# blockmix_salsa8_into computes, so NO shuffle is applied around it.
+# But smix1 stores V[i] <- X in the SHUFFLED order, and here V is the
+# S-box: pwxform later reads S-box entry e of a 64-byte block as
+# (lo = shuffled word 2e, hi = shuffled word 2e+1), i.e. natural words
+# ((5*2e) mod 16, (5*(2e+1)) mod 16). That is exactly the lane pairing
+# block64_to_u64_8 (pwxform.tg) already implements for pwxform's own
+# input blocks, so it is reused here to load the S-box.
+def seed_sbox_from_lane(buf: list[int], s: list[u64]) -> None:
+    x: list[int] = []
+    i = 0
+    while i < 128:
+        x.append(buf[i])
+        i = i + 1
+
+    i = 0
+    while i < 96:
+        lanes0 = block64_to_u64_8(x, 0)
+        lanes1 = block64_to_u64_8(x, 64)
+        j = 0
+        while j < 8:
+            s[i * 16 + j] = lanes0[j]
+            s[i * 16 + 8 + j] = lanes1[j]
+            j = j + 1
+        blockmix_salsa8_into(x, 1, x)
+        i = i + 1
+
+    i = 0
+    while i < 128:
+        buf[i] = x[i]
+        i = i + 1
+
+# S-box role assignment (yescrypt-ref.c smix() steps 19-21): physical
+# third 0 of S is S2, third 1 is S1, third 2 is S0 at pwxform call 0;
+# pwxform.tg's s0_third/s1_third/s2_third implement that plus the
+# per-call rotation (S0, S1, S2) <- (S2, S0, S1).
+def hmac_rekey_sha(buf: list[int], r: int, sha_inout: list[int]) -> None:
+    block_bytes = 128 * r
+    key: list[int] = []
+    i = 0
+    while i < 64:
+        key.append(buf[block_bytes - 64 + i])
+        i = i + 1
+    hmac_sha256_into(key, sha_inout, sha_inout)
+
+def smix1_rw_into(buf: list[int], r: int, n: int, s: list[u64], t_in: int, v: list[int]) -> int:
+    block_bytes = 128 * r
+    x: list[int] = []
+    i = 0
+    while i < block_bytes:
+        x.append(buf[i])
+        i = i + 1
+
+    t = t_in
+    i = 0
+    while i < n:
+        j2 = 0
+        while j2 < block_bytes:
+            v[i * block_bytes + j2] = x[j2]
+            j2 = j2 + 1
+        if i > 1:
+            m = prev_pow2(i)
+            idx = integerify_mod(x, r, m) + (i - m)
+            k = 0
+            while k < block_bytes:
+                x[k] = x[k] ^ v[idx * block_bytes + k]
+                k = k + 1
+        blockmix_pwxform_into(s, t, x, 0, r)
+        t = t + 2 * r
+        i = i + 1
+
+    i = 0
+    while i < block_bytes:
+        buf[i] = x[i]
+        i = i + 1
+    return t
+
+def smix2_rw_into(buf: list[int], r: int, n: int, nloop: int, s: list[u64], t_in: int, v: list[int], write_back: bool) -> int:
+    block_bytes = 128 * r
+    x: list[int] = []
+    i = 0
+    while i < block_bytes:
+        x.append(buf[i])
+        i = i + 1
+
+    t = t_in
+    cnt = 0
+    while cnt < nloop:
+        j = integerify_mod(x, r, n)
+        k = 0
+        while k < block_bytes:
+            x[k] = x[k] ^ v[j * block_bytes + k]
+            k = k + 1
+        if write_back:
+            k = 0
+            while k < block_bytes:
+                v[j * block_bytes + k] = x[k]
+                k = k + 1
+        blockmix_pwxform_into(s, t, x, 0, r)
+        t = t + 2 * r
+        cnt = cnt + 1
+
+    i = 0
+    while i < block_bytes:
+        buf[i] = x[i]
+        i = i + 1
+    return t
+
+# Full RW-mode smix for ONE p=1 lane. `buf` (128*r bytes) is mutated in
+# place; `sha_inout` (32 bytes) is yescrypt_body's running passwd/scratch
+# value, updated here via the one lane-0 HMAC rekey step.
+def smix_rw_single_lane(buf: list[int], r: int, n: int, t_cost: int, sha_inout: list[int]) -> None:
+    s: list[u64] = []
+    i = 0
+    while i < 1536:
+        s.append(u64(0))
+        i = i + 1
+    v: list[int] = []
+    block_bytes = 128 * r
+    i = 0
+    while i < n * block_bytes:
+        v.append(0)
+        i = i + 1
+
+    seed_sbox_from_lane(buf, s)
+    hmac_rekey_sha(buf, r, sha_inout)
+
+    nloop_all_raw = compute_nloop_all_rw(n, t_cost)
+    nloop_rw_raw = nloop_all_raw
+    nloop_all = round_up_even(nloop_all_raw)
+    nloop_rw = round_up_even(nloop_rw_raw)
+
+    t = 0
+    t = smix1_rw_into(buf, r, n, s, t, v)
+    t = smix2_rw_into(buf, r, n, nloop_rw, s, t, v, True)
+    t = smix2_rw_into(buf, r, n, nloop_all - nloop_rw, s, t, v, False)

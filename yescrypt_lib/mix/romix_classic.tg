@@ -1,0 +1,98 @@
+# Classic scrypt ROMix (RFC 7914 section 5) for a single lane (p handled by
+# the caller looping over lanes), plus the top-level classic-mode
+# scrypt(passwd, salt, N, r, p, dkLen) pipeline. yescrypt's "Classic" mode
+# is explicitly documented (by the real yescrypt Rust crate's own
+# `yescrypt_body`, fetched during this port) as reducing to exactly this -
+# no HMAC pre-hash, no final SCRAM-style ClientKey/StoredKey step, passwd
+# used directly for both PBKDF2 calls. This lets classic mode be verified
+# against genuine scrypt/RFC-7914-equivalent test vectors independent of
+# any of yescrypt's own RW-mode-specific (pwxform) additions, which are
+# implemented and verified separately in pwxform.tg/romix_rw.tg.
+#
+# 2026-12-02: dependencies are imported (same-directory imports work now).
+
+from salsa20 import le32_from_bytes, blockmix_salsa8_into
+from hmac_pbkdf2 import pbkdf2_hmac_sha256
+
+# Integerify(X): per RFC 7914, "the last 64-byte block of X, interpreted as
+# a little-endian integer, mod N". Since N here is always a power of two
+# (yescrypt/scrypt both require it), only the low bits matter, and since N
+# never needs more than 32 bits for any parameter set a real system would
+# use, the low 32 bits (= the first little-endian word of that last block,
+# under OUR OWN plain/non-shuffled word convention established in
+# salsa20.tg) are sufficient. See salsa20.tg's header comment: this is
+# self-consistent as long as we never mix in a different word convention,
+# which we don't anywhere in this port.
+def integerify_mod_classic(x: list[int], r: int, n: int) -> int:
+    last_block_offset = (2 * r - 1) * 64
+    w0 = le32_from_bytes(x, last_block_offset)
+    return int(w0) & (n - 1)
+
+# Runs classic ROMix in place on the `block_bytes`-byte lane of `buf`
+# starting at `offset` (so the caller can hold all p lanes in one flat
+# buffer and loop over lanes by varying `offset`, calling this as a bare
+# statement each time - see KNOWN_COMPILER_GAPS.md gap #16: a loop that
+# only ever calls a function with a varying scalar argument, never
+# rebinding/freshly-declaring an owned list itself, does not trip the
+# ownership checker).
+def smix_classic_into(buf: list[int], offset: int, r: int, n: int) -> None:
+    smix_classic_nloop_into(buf, offset, r, n, n)
+
+# Generalized version taking an explicit second-loop trip count `nloop`
+# (classic ROMix proper always has nloop==n; WORM mode reuses this same
+# BlockMix/ROMix shape with a different, t-cost-derived nloop - see
+# yescrypt_tests.tg's WORM t!=0 vectors, used to validate the Nloop_all
+# formula in isolation from pwxform/RW-mode uncertainty).
+def smix_classic_nloop_into(buf: list[int], offset: int, r: int, n: int, nloop: int) -> None:
+    block_bytes = 128 * r
+    x: list[int] = []
+    i = 0
+    while i < block_bytes:
+        x.append(buf[offset + i])
+        i = i + 1
+
+    v: list[int] = []
+    i = 0
+    while i < n * block_bytes:
+        v.append(0)
+        i = i + 1
+
+    i = 0
+    while i < n:
+        j = 0
+        while j < block_bytes:
+            v[i * block_bytes + j] = x[j]
+            j = j + 1
+        blockmix_salsa8_into(x, r, x)
+        i = i + 1
+
+    i = 0
+    while i < nloop:
+        j = integerify_mod_classic(x, r, n)
+        k = 0
+        while k < block_bytes:
+            x[k] = x[k] ^ v[j * block_bytes + k]
+            k = k + 1
+        blockmix_salsa8_into(x, r, x)
+        i = i + 1
+
+    i = 0
+    while i < block_bytes:
+        buf[offset + i] = x[i]
+        i = i + 1
+
+# Top-level classic-mode scrypt(passwd, salt, N, r, p, dkLen). p lanes are
+# processed independently and sequentially (order doesn't matter: each
+# lane's B-segment only depends on the single initial PBKDF2 seeding, per
+# RFC 7914).
+def scrypt_classic(passwd: list[int], salt: list[int], n: int, r: int, p: int, dklen: int) -> list[int]:
+    block_bytes = 128 * r
+    b = pbkdf2_hmac_sha256(passwd, salt, 1, block_bytes * p)
+
+    lane = 0
+    while lane < p:
+        smix_classic_into(b, lane * block_bytes, r, n)
+        lane = lane + 1
+
+    result = pbkdf2_hmac_sha256(passwd, b, 1, dklen)
+    return result

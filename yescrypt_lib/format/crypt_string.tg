@@ -1,0 +1,422 @@
+# The `$y$` crypt-string layer of yescrypt: what a Linux /etc/shadow holds,
+# e.g. `$y$j9T$<salt>$<hash>`, and the one operation a login check needs,
+# yescrypt_verify(password, stored).
+#
+# Format authority: the Openwall reference, yescrypt-common.c (yescrypt_r,
+# yescrypt_encode_params_r, encode64/decode64, decode64_uint32, N2log2) from
+# github.com/openwall/yescrypt main (commit 86ea42c), fetched and read for
+# this file. What it specifies and this file follows:
+#
+#   $y$ <params> $ <salt> $ <hash>
+#
+#   <params>  variable-length integers in the ./0-9A-Za-z alphabet, in this
+#             order: flavor (min 0), N_log2 (min 1), r (min 1), then, only if
+#             the next character is not '$': have (min 1), and for each bit
+#             set in have: p (bit 1, min 2), t (bit 2, min 1), g (bit 4,
+#             min 1), NROM_log2 (bit 8, min 1). flavor 0 = classic scrypt,
+#             1 = WORM, 2..257 = RW with flags = 2 + ((flavor - 2) << 2);
+#             the only RW flavor the reference KDF accepts is flags 182,
+#             i.e. flavor 47 = 'j'. Debian's default `j9T` is flavor j,
+#             N = 2^12, r = 32, p = 1, t = 0.
+#   <salt>    crypt-style base64 of up to 64 raw bytes: bytes are packed
+#             least-significant first into groups of up to 3 bytes (24 bits)
+#             and emitted 6 bits at a time, lowest bits first. 1 byte ->
+#             2 characters, 2 -> 3, 3 -> 4, no padding. This is NOT RFC 4648
+#             base64. The KDF salt is the DECODED bytes, not the text.
+#   <hash>    the same encoding of the 32-byte KDF output: always 43
+#             characters.
+#
+# Scope (same as the KDF port underneath): flavor j, p = 1, g = 0, no ROM.
+# Anything else that the format can express is reported as YC_UNSUPPORTED and
+# is never hashed. See README.md for what was verified against what.
+#
+# NOT constant-time: the final comparison below looks at all 32 bytes, but
+# the interpreter, the list[int] arithmetic and the KDF itself make no
+# timing promises, and nothing here wipes the password or the derived key
+# from memory.
+#
+# hexcodec is tigr-bytesutil's and sha256 (used by the KDF) is tigr-sha256's:
+# both directories must be on TIGR_PATH, see README.md.
+
+from hexcodec import bytes_to_hex, hex_to_bytes
+from yescrypt import yescrypt_kdf
+from yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
+
+# Status codes returned by yescrypt_check and carried in YescryptSetting.
+YC_OK = 0           # parsed / password matches
+YC_MISMATCH = 1     # well-formed and supported, but the password is wrong
+YC_MALFORMED = 2    # not a `$y$` string the reference would accept
+YC_UNSUPPORTED = 3  # valid yescrypt, but outside what this port implements
+
+YC_FLAVOR_RW_DEFAULTS = 47   # 'j': flags 182 = YESCRYPT_DEFAULTS
+YC_MAX_SALT_BYTES = 64
+YC_HASH_BYTES = 32
+YC_HASH_CHARS = 43
+# Refuse to allocate more than this for the KDF's V array (128 * r * N
+# bytes). Debian's default j9T needs 16 MiB; the limit is 4x that. A stored
+# string is attacker-influenced input in general, and N_log2 can be 63.
+YC_MAX_V_BYTES = 67108864
+
+def yescrypt_status_name(status: int) -> str:
+    if status == 0:
+        return "ok"
+    if status == 1:
+        return "mismatch"
+    if status == 2:
+        return "malformed"
+    if status == 3:
+        return "unsupported"
+    return "unknown"
+
+# Passwords are hashed as their UTF-8 bytes, which is what a Linux login
+# passes to crypt(3) under a UTF-8 locale. (yescrypt.tg's yescrypt_ascii_bytes yields
+# code points, which is only the same thing for ASCII.)
+def utf8_bytes(s: str) -> list[int]:
+    out: list[int] = []
+    for ch in s:
+        cp = ord(ch)
+        if cp < 128:
+            out.append(cp)
+        elif cp < 2048:
+            out.append(192 + (cp >> 6))
+            out.append(128 + (cp & 63))
+        elif cp < 65536:
+            out.append(224 + (cp >> 12))
+            out.append(128 + ((cp >> 6) & 63))
+            out.append(128 + (cp & 63))
+        else:
+            out.append(240 + (cp >> 18))
+            out.append(128 + ((cp >> 12) & 63))
+            out.append(128 + ((cp >> 6) & 63))
+            out.append(128 + (cp & 63))
+    return out
+
+# ---- salt / hash fields: crypt-style base64 (encode64 / decode64) ----
+
+def crypt64_encode(data: list[int]) -> str:
+    out = ""
+    n = len(data)
+    i = 0
+    while i < n:
+        value = 0
+        bits = 0
+        while bits < 24 and i < n:
+            value = value + (data[i] << bits)
+            bits = bits + 8
+            i = i + 1
+        emitted = 0
+        while emitted < bits:
+            out = out + itoa64_char(value & 63)
+            value = value >> 6
+            emitted = emitted + 6
+    return out
+
+# Decodes at most max_len bytes. On any error (a character outside the
+# alphabet, a dangling single character, non-zero leftover bits, too long)
+# the returned list ENDS WITH -1; test with crypt64_failed(). Bytes are
+# 0..255, so -1 cannot be data.
+def crypt64_decode(s: str, max_len: int) -> list[int]:
+    out: list[int] = []
+    n = len(s)
+    i = 0
+    ok = True
+    while ok and i < n:
+        value = 0
+        bits = 0
+        while ok and i < n and bits < 24:
+            c = atoi64_val(s[i:i + 1])
+            if c < 0:
+                ok = False
+            else:
+                value = value + (c << bits)
+                bits = bits + 6
+                i = i + 1
+        if ok:
+            if bits < 12:
+                ok = False
+            else:
+                nbytes = bits // 8
+                k = 0
+                while k < nbytes:
+                    out.append(value & 255)
+                    value = value >> 8
+                    k = k + 1
+                if value != 0:
+                    ok = False
+    if len(out) > max_len:
+        ok = False
+    if not ok:
+        out.append(-1)
+    return out
+
+def crypt64_failed(decoded: list[int]) -> bool:
+    n = len(decoded)
+    if n == 0:
+        return False
+    return decoded[n - 1] < 0
+
+# Same, as lowercase hex; "!" on error. (Exists so that callers can decode
+# on one branch of an `if` without binding an owned list there.)
+def crypt64_decode_hex(s: str, max_len: int) -> str:
+    decoded = crypt64_decode(s, max_len)
+    if crypt64_failed(decoded):
+        return "!"
+    return bytes_to_hex(decoded)
+
+# ---- params field ----
+
+# Length in characters of the variable-length integer starting at pos, or -1
+# if any of its characters is missing or outside the alphabet.
+def param_field_len(s: str, pos: int) -> int:
+    if atoi64_val(s[pos:pos + 1]) < 0:
+        return -1
+    n = param_char_count(s, pos)
+    i = 1
+    while i < n:
+        if atoi64_val(s[pos + i:pos + i + 1]) < 0:
+            return -1
+        i = i + 1
+    return n
+
+# cur = [position, status]. Reads one integer, advances cur[0]; on a bad
+# field sets cur[1] = YC_MALFORMED and returns 0. Does nothing once cur[1]
+# is non-zero, so calls can be chained without checking in between.
+def read_param(s: str, cur: list[int], min_v: int) -> int:
+    if cur[1] != 0:
+        return 0
+    pos = cur[0]
+    flen = param_field_len(s, pos)
+    if flen < 0:
+        cur[1] = 2
+        return 0
+    cur[0] = pos + flen
+    return decode_u32_param(s, pos, min_v)
+
+def find_dollar(s: str, start: int) -> int:
+    n = len(s)
+    i = start
+    while i < n:
+        if s[i:i + 1] == "$":
+            return i
+        i = i + 1
+    return -1
+
+# A parsed `$y$` string. Binary fields are lowercase hex (this port's str
+# convention for bytes). `setting` is the string up to and excluding the
+# `$<hash>` part; `hash_hex` is "" when the input had no hash part.
+class YescryptSetting:
+    def __init__(self, status: int, reason: str, flavor: int, n_log2: int, r: int, p: int, t: int, g: int, nrom_log2: int, setting: str, salt_hex: str, hash_hex: str):
+        self.status = status
+        self.reason = reason
+        self.flavor = flavor
+        self.n_log2 = n_log2
+        self.r = r
+        self.p = p
+        self.t = t
+        self.g = g
+        self.nrom_log2 = nrom_log2
+        self.setting = setting
+        self.salt_hex = salt_hex
+        self.hash_hex = hash_hex
+
+# "" if this port can compute the hash for these parameters, otherwise why
+# not. Only called for strings that already parsed.
+def yescrypt_unsupported_reason(flavor: int, n_log2: int, r: int, p: int, t: int, g: int, nrom_log2: int) -> str:
+    if flavor == 0:
+        return "flavor 0 (classic scrypt) is not implemented for $y$ strings"
+    if flavor == 1:
+        return "flavor 1 (WORM) is not implemented for $y$ strings"
+    if flavor != 47:
+        return "RW flavor other than j (flags 182); the reference KDF rejects it as well"
+    if p != 1:
+        return "p > 1 is not implemented"
+    if g != 0:
+        return "g != 0 (hash upgrades) is not implemented"
+    if nrom_log2 != 0:
+        return "ROM (NROM) is not implemented"
+    if n_log2 > 26:
+        return "N is above this port's memory limit"
+    if r > 524288:
+        return "r is above this port's memory limit"
+    if 128 * r * (1 << n_log2) > 67108864:
+        return "128 * r * N is above this port's memory limit"
+    return ""
+
+# Parses `$y$<params>$<salt>` or `$y$<params>$<salt>$<hash>`. Never stops the
+# program: check .status (YC_OK / YC_MALFORMED / YC_UNSUPPORTED) and .reason.
+def yescrypt_parse(stored: str) -> YescryptSetting:
+    status = 0
+    reason = ""
+    cur: list[int] = [3, 0]
+    if stored[0:3] != "$y$":
+        cur[1] = 2
+        reason = "does not start with $y$"
+
+    flavor = read_param(stored, cur, 0)
+    n_log2 = read_param(stored, cur, 1)
+    r = read_param(stored, cur, 1)
+    have = 0
+    p = 1
+    t = 0
+    g = 0
+    nrom_log2 = 0
+    after_r = cur[0]
+    if cur[1] == 0 and stored[after_r:after_r + 1] != "$":
+        have = read_param(stored, cur, 1)
+        if (have & 1) != 0:
+            p = read_param(stored, cur, 2)
+        if (have & 2) != 0:
+            t = read_param(stored, cur, 1)
+        if (have & 4) != 0:
+            g = read_param(stored, cur, 1)
+        if (have & 8) != 0:
+            nrom_log2 = read_param(stored, cur, 1)
+    status = cur[1]
+    if status != 0 and reason == "":
+        reason = "bad character in the parameter field"
+
+    salt_start = cur[0] + 1
+    if status == 0:
+        if stored[cur[0]:cur[0] + 1] != "$":
+            status = 2
+            reason = "no $ after the parameter field"
+        elif flavor > 257:
+            status = 2
+            reason = "flavor out of range"
+        elif n_log2 > 63 or nrom_log2 > 63:
+            status = 2
+            reason = "N_log2 out of range"
+
+    setting = ""
+    salt_hex = ""
+    hash_hex = ""
+    if status == 0:
+        total = len(stored)
+        dollar = find_dollar(stored, salt_start)
+        salt_end = total
+        if dollar >= 0:
+            salt_end = dollar
+        setting = stored[0:salt_end]
+        salt_hex = crypt64_decode_hex(stored[salt_start:salt_end], 64)
+        if salt_hex == "!":
+            status = 2
+            reason = "bad salt field"
+            salt_hex = ""
+        if status == 0 and dollar >= 0:
+            if total - (dollar + 1) != 43:
+                status = 2
+                reason = "hash field is not 43 characters"
+            else:
+                hash_hex = crypt64_decode_hex(stored[dollar + 1:total], 32)
+                if hash_hex == "!" or len(hash_hex) != 64:
+                    status = 2
+                    reason = "bad hash field"
+                    hash_hex = ""
+
+    if status == 0:
+        why = yescrypt_unsupported_reason(flavor, n_log2, r, p, t, g, nrom_log2)
+        if why != "":
+            status = 3
+            reason = why
+
+    return YescryptSetting(status, reason, flavor, n_log2, r, p, t, g, nrom_log2, setting, salt_hex, hash_hex)
+
+# ---- hashing ----
+
+# The 32-byte yescrypt output, as hex, for already-validated parameters.
+def yescrypt_raw_hash_hex(password: list[int], salt_hex: str, n_log2: int, r: int, t: int) -> str:
+    salt = hex_to_bytes(salt_hex)
+    dk = yescrypt_kdf(password, salt, 1 << n_log2, r, t, 32)
+    return bytes_to_hex(dk)
+
+# crypt(3)-style: `setting` is `$y$<params>$<salt>` or a complete stored
+# string (whose hash part is then ignored apart from having to be well
+# formed). Returns the full `$y$<params>$<salt>$<hash>`, or "" if the
+# setting is malformed or unsupported (yescrypt_parse says which).
+# The password is given as raw bytes.
+def yescrypt_crypt_bytes(password: list[int], setting: str) -> str:
+    ps = yescrypt_parse(setting)
+    if ps.status != 0:
+        return ""
+    raw_hex = yescrypt_raw_hash_hex(password, ps.salt_hex, ps.n_log2, ps.r, ps.t)
+    raw = hex_to_bytes(raw_hex)
+    return ps.setting + "$" + crypt64_encode(raw)
+
+# Same, for a text password (hashed as UTF-8).
+def yescrypt_crypt(password: str, setting: str) -> str:
+    pw = utf8_bytes(password)
+    return yescrypt_crypt_bytes(pw, setting)
+
+# Builds `$y$<params>$<salt>` for flavor j, p = 1. Returns "" if the
+# parameters cannot be encoded or are outside what this port computes.
+# The caller supplies the salt bytes (16 random bytes is what Debian uses;
+# this library has no random source of its own).
+def yescrypt_make_setting(n_log2: int, r: int, t: int, salt: list[int]) -> str:
+    if n_log2 < 1 or r < 1 or t < 0 or len(salt) > 64:
+        return ""
+    if yescrypt_unsupported_reason(47, n_log2, r, 1, t, 0, 0) != "":
+        return ""
+    if t >= 1073741824:
+        return ""
+    i = 0
+    while i < len(salt):
+        if salt[i] < 0 or salt[i] > 255:
+            return ""
+        i = i + 1
+    out = "$y$" + encode_u32_param(47, 0) + encode_u32_param(n_log2, 1) + encode_u32_param(r, 1)
+    if t != 0:
+        out = out + encode_u32_param(2, 1) + encode_u32_param(t, 1)
+    return out + "$" + crypt64_encode(salt)
+
+# Full `$y$` string for a password, parameter set and salt ("" on error).
+def yescrypt_hash_password(password: str, n_log2: int, r: int, t: int, salt: list[int]) -> str:
+    setting = yescrypt_make_setting(n_log2, r, t, salt)
+    if setting == "":
+        return ""
+    return yescrypt_crypt(password, setting)
+
+# Debian's default cost: `$y$j9T$...` (N = 4096, r = 32, p = 1, t = 0).
+def yescrypt_hash_password_debian_default(password: str, salt: list[int]) -> str:
+    return yescrypt_hash_password(password, 12, 32, 0, salt)
+
+# ---- verification ----
+
+# Number of positions at which two equal-length byte lists differ, or -1 if
+# the lengths differ. Every position is examined; there is no early exit.
+def bytes_diff_count(a: list[int], b: list[int]) -> int:
+    n = len(a)
+    if n != len(b):
+        return -1
+    acc = 0
+    i = 0
+    while i < n:
+        d = a[i] ^ b[i]
+        acc = acc + d
+        i = i + 1
+    return acc
+
+# YC_OK if `password` is the password for `stored`, YC_MISMATCH if it is
+# not, YC_MALFORMED / YC_UNSUPPORTED if `stored` cannot be checked (in which
+# case no hashing is done). The password is given as raw bytes.
+def yescrypt_check_bytes(password: list[int], stored: str) -> int:
+    ps = yescrypt_parse(stored)
+    if ps.status != 0:
+        return ps.status
+    if ps.hash_hex == "":
+        return 2
+    computed_hex = yescrypt_raw_hash_hex(password, ps.salt_hex, ps.n_log2, ps.r, ps.t)
+    computed = hex_to_bytes(computed_hex)
+    expected = hex_to_bytes(ps.hash_hex)
+    if bytes_diff_count(computed, expected) == 0:
+        return 0
+    return 1
+
+def yescrypt_check(password: str, stored: str) -> int:
+    pw = utf8_bytes(password)
+    return yescrypt_check_bytes(pw, stored)
+
+# The login check: True only if `stored` is a well-formed, supported `$y$`
+# string and `password` hashes to it. Malformed or unsupported input is
+# False, never an error; use yescrypt_check to tell the cases apart.
+def yescrypt_verify(password: str, stored: str) -> bool:
+    return yescrypt_check(password, stored) == 0

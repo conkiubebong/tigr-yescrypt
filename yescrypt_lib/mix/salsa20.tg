@@ -1,0 +1,138 @@
+# Pure-Tigr Salsa20 core (Bernstein's Salsa20, as specified directly in
+# RFC 7914 section 3 "The Salsa20/8 Core Definition") and scrypt's classic
+# BlockMix (RFC 7914 section 4), over list[int] byte buffers.
+#
+# IMPORTANT representation note (see the real `yescrypt` Rust crate's
+# src/salsa20.rs, fetched during this port): that crate wraps the generic
+# RustCrypto `salsa20` stream-cipher crate, which expects words in its own
+# internal state-matrix layout (used for the Salsa20 *stream cipher*'s
+# constant/key/nonce/counter placement) rather than the plain sequential
+# word order scrypt's BlockMix uses on the wire. To bridge the two, that
+# crate applies a word permutation `i -> 5i mod 16` (and its inverse) around
+# every core call. We do NOT use any external crate here - we implement the
+# quarter-round/column-round/row-round directly against RFC 7914's own
+# plain sequential word indexing, so NO permutation step is needed or used
+# anywhere in this file. This is an equivalent, representation-internal
+# choice: RFC 7914's own literal pseudocode (which this file follows) has no
+# such permutation, and yescrypt's "Classic" mode is explicitly scrypt
+# itself (verified below against real scrypt/RFC-7914-equivalent test
+# vectors from the actual yescrypt Rust crate's own test suite - see
+# yescrypt_tests.tg). Applying this plain indexing consistently everywhere
+# (core, BlockMix, and later ROMix's Integerify) is what matters for
+# correctness, not matching any particular reference's internal byte
+# shuffle - a shuffle is only needed if you mix code that assumes different
+# conventions, which we never do.
+#
+# Hand-concatenate after sha256.tg (no working multi-file import - gap #2).
+
+def rotl32(x: u32, n: int) -> u32:
+    return x.rotate_left(n)
+
+def le32_from_bytes(data: list[int], offset: int) -> u32:
+    b0 = u32(data[offset])
+    b1 = u32(data[offset + 1])
+    b2 = u32(data[offset + 2])
+    b3 = u32(data[offset + 3])
+    return b0 | (b1.wrapping_shl(8)) | (b2.wrapping_shl(16)) | (b3.wrapping_shl(24))
+
+def u32_to_le_bytes_into(v: u32, out: list[int], offset: int) -> None:
+    out[offset] = int(v & u32(0xFF))
+    out[offset + 1] = int(v.wrapping_shr(8) & u32(0xFF))
+    out[offset + 2] = int(v.wrapping_shr(16) & u32(0xFF))
+    out[offset + 3] = int(v.wrapping_shr(24) & u32(0xFF))
+
+def block_to_words(data: list[int], offset: int) -> Array[u32, 16]:
+    w: Array[u32, 16] = [
+        le32_from_bytes(data, offset + 0), le32_from_bytes(data, offset + 4),
+        le32_from_bytes(data, offset + 8), le32_from_bytes(data, offset + 12),
+        le32_from_bytes(data, offset + 16), le32_from_bytes(data, offset + 20),
+        le32_from_bytes(data, offset + 24), le32_from_bytes(data, offset + 28),
+        le32_from_bytes(data, offset + 32), le32_from_bytes(data, offset + 36),
+        le32_from_bytes(data, offset + 40), le32_from_bytes(data, offset + 44),
+        le32_from_bytes(data, offset + 48), le32_from_bytes(data, offset + 52),
+        le32_from_bytes(data, offset + 56), le32_from_bytes(data, offset + 60),
+    ]
+    return w
+
+def words_to_block_into(words: Array[u32, 16], out: list[int], offset: int) -> None:
+    i = 0
+    while i < 16:
+        u32_to_le_bytes_into(words[i], out, offset + i * 4)
+        i = i + 1
+
+def quarter_round(v: Array[u32, 16], ia: int, ib: int, ic: int, id_: int) -> Array[u32, 16]:
+    v[ib] = v[ib] ^ (v[ia].wrapping_add(v[id_]).rotate_left(7))
+    v[ic] = v[ic] ^ (v[ib].wrapping_add(v[ia]).rotate_left(9))
+    v[id_] = v[id_] ^ (v[ic].wrapping_add(v[ib]).rotate_left(13))
+    v[ia] = v[ia] ^ (v[id_].wrapping_add(v[ic]).rotate_left(18))
+    return v
+
+def double_round(v_in: Array[u32, 16]) -> Array[u32, 16]:
+    v = v_in
+    v = quarter_round(v, 0, 4, 8, 12)
+    v = quarter_round(v, 5, 9, 13, 1)
+    v = quarter_round(v, 10, 14, 2, 6)
+    v = quarter_round(v, 15, 3, 7, 11)
+    v = quarter_round(v, 0, 1, 2, 3)
+    v = quarter_round(v, 5, 6, 7, 4)
+    v = quarter_round(v, 10, 11, 8, 9)
+    v = quarter_round(v, 15, 12, 13, 14)
+    return v
+
+# Salsa20 core with `double_rounds` double-rounds (4 => Salsa20/8, used by
+# classic BlockMix; 1 => Salsa20/2, used by yescrypt's pwxform BlockMix
+# finishing pass). Feed-forward: output = input + rounds(input), word-wise
+# mod 2^32, per RFC 7914 section 3 / the original Salsa20 spec.
+def salsa_core(x_in: Array[u32, 16], double_rounds: int) -> Array[u32, 16]:
+    v = x_in
+    i = 0
+    while i < double_rounds:
+        v = double_round(v)
+        i = i + 1
+    out: Array[u32, 16] = [
+        x_in[0].wrapping_add(v[0]), x_in[1].wrapping_add(v[1]), x_in[2].wrapping_add(v[2]), x_in[3].wrapping_add(v[3]),
+        x_in[4].wrapping_add(v[4]), x_in[5].wrapping_add(v[5]), x_in[6].wrapping_add(v[6]), x_in[7].wrapping_add(v[7]),
+        x_in[8].wrapping_add(v[8]), x_in[9].wrapping_add(v[9]), x_in[10].wrapping_add(v[10]), x_in[11].wrapping_add(v[11]),
+        x_in[12].wrapping_add(v[12]), x_in[13].wrapping_add(v[13]), x_in[14].wrapping_add(v[14]), x_in[15].wrapping_add(v[15]),
+    ]
+    return out
+
+def xor_block_words(a: Array[u32, 16], b: Array[u32, 16]) -> Array[u32, 16]:
+    out: Array[u32, 16] = [
+        a[0] ^ b[0], a[1] ^ b[1], a[2] ^ b[2], a[3] ^ b[3],
+        a[4] ^ b[4], a[5] ^ b[5], a[6] ^ b[6], a[7] ^ b[7],
+        a[8] ^ b[8], a[9] ^ b[9], a[10] ^ b[10], a[11] ^ b[11],
+        a[12] ^ b[12], a[13] ^ b[13], a[14] ^ b[14], a[15] ^ b[15],
+    ]
+    return out
+
+# Classic scrypt BlockMix (RFC 7914 section 4), writing its 128*r-byte
+# result into the caller's pre-allocated `out` (which may alias `b` - see
+# sha256_into's header comment for why the bare-call-into-preallocated-
+# buffer pattern is required here instead of `b = blockmix_salsa8(b, r)`;
+# KNOWN_COMPILER_GAPS.md gap #16).
+def blockmix_salsa8_into(b: list[int], r: int, out: list[int]) -> None:
+    block_count = 2 * r
+    x = block_to_words(b, (block_count - 1) * 64)
+    y: list[int] = []
+    i = 0
+    while i < block_count * 64:
+        y.append(0)
+        i = i + 1
+    bi = 0
+    while bi < block_count:
+        blk = block_to_words(b, bi * 64)
+        xored = xor_block_words(x, blk)
+        x = salsa_core(xored, 4)
+        words_to_block_into(x, y, bi * 64)
+        bi = bi + 1
+
+    half = r
+    i = 0
+    while i < half:
+        j = 0
+        while j < 64:
+            out[i * 64 + j] = y[(2 * i) * 64 + j]
+            out[(i + half) * 64 + j] = y[(2 * i + 1) * 64 + j]
+            j = j + 1
+        i = i + 1
