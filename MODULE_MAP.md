@@ -29,14 +29,14 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 - `yescrypt_lib/kdf/yescrypt.tg`
 
 - `yescrypt_lib/__init__.tg`
-- `yescrypt_lib/exports/crypt_string.tg`
-- `yescrypt_lib/exports/yescrypt_mcf_params.tg`
-- `yescrypt_lib/exports/yescrypt.tg`
-- `yescrypt_lib/exports/hmac_pbkdf2.tg`
-- `yescrypt_lib/exports/pwxform.tg`
-- `yescrypt_lib/exports/romix_classic.tg`
-- `yescrypt_lib/exports/romix_rw.tg`
-- `yescrypt_lib/exports/salsa20.tg`
+- `crypt_string.tg`
+- `yescrypt_mcf_params.tg`
+- `yescrypt.tg`
+- `hmac_pbkdf2.tg`
+- `pwxform.tg`
+- `romix_classic.tg`
+- `romix_rw.tg`
+- `salsa20.tg`
 
 ## Public API
 
@@ -112,18 +112,18 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 ## Package entry points
 
 - `yescrypt_lib` → `yescrypt_lib/__init__.tg`
-- `crypt_string` → `yescrypt_lib/exports/crypt_string.tg`
-- `yescrypt_mcf_params` → `yescrypt_lib/exports/yescrypt_mcf_params.tg`
-- `yescrypt` → `yescrypt_lib/exports/yescrypt.tg`
-- `hmac_pbkdf2` → `yescrypt_lib/exports/hmac_pbkdf2.tg`
-- `pwxform` → `yescrypt_lib/exports/pwxform.tg`
-- `romix_classic` → `yescrypt_lib/exports/romix_classic.tg`
-- `romix_rw` → `yescrypt_lib/exports/romix_rw.tg`
-- `salsa20` → `yescrypt_lib/exports/salsa20.tg`
+- `crypt_string` → `crypt_string.tg`
+- `yescrypt_mcf_params` → `yescrypt_mcf_params.tg`
+- `yescrypt` → `yescrypt.tg`
+- `hmac_pbkdf2` → `hmac_pbkdf2.tg`
+- `pwxform` → `pwxform.tg`
+- `romix_classic` → `romix_classic.tg`
+- `romix_rw` → `romix_rw.tg`
+- `salsa20` → `salsa20.tg`
 
 ## Dependencies
 
-- `yescrypt_lib/format/crypt_string.tg` → `hexcodec`
+- `yescrypt_lib/format/crypt_string.tg` → `yescrypt_lib.format._hex`
 - `yescrypt_lib/format/crypt_string.tg` → `yescrypt_mcf_params`
 - `yescrypt_lib/format/crypt_string.tg` → `yescrypt`
 - `yescrypt_lib/kdf/hmac_pbkdf2.tg` → `sha256`
@@ -136,26 +136,26 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 - `yescrypt_lib/kdf/yescrypt.tg` → `hmac_pbkdf2`
 - `yescrypt_lib/kdf/yescrypt.tg` → `romix_rw`
 - `yescrypt_lib/kdf/yescrypt.tg` → `sha256`
-- `yescrypt_lib/exports/crypt_string.tg` → `hexcodec`
-- `yescrypt_lib/exports/crypt_string.tg` → `yescrypt`
-- `yescrypt_lib/exports/crypt_string.tg` → `yescrypt_mcf_params`
-- `yescrypt_lib/exports/crypt_string.tg` → `yescrypt_lib.format.crypt_string`
-- `yescrypt_lib/exports/yescrypt_mcf_params.tg` → `yescrypt_lib.format.yescrypt_mcf_params`
-- `yescrypt_lib/exports/yescrypt.tg` → `sha256`
-- `yescrypt_lib/exports/yescrypt.tg` → `hmac_pbkdf2`
-- `yescrypt_lib/exports/yescrypt.tg` → `romix_rw`
-- `yescrypt_lib/exports/yescrypt.tg` → `yescrypt_lib.kdf.yescrypt`
-- `yescrypt_lib/exports/hmac_pbkdf2.tg` → `sha256`
-- `yescrypt_lib/exports/hmac_pbkdf2.tg` → `yescrypt_lib.kdf.hmac_pbkdf2`
-- `yescrypt_lib/exports/pwxform.tg` → `salsa20`
-- `yescrypt_lib/exports/pwxform.tg` → `yescrypt_lib.mix.pwxform`
-- `yescrypt_lib/exports/romix_classic.tg` → `salsa20`
-- `yescrypt_lib/exports/romix_classic.tg` → `hmac_pbkdf2`
-- `yescrypt_lib/exports/romix_classic.tg` → `yescrypt_lib.mix.romix_classic`
-- `yescrypt_lib/exports/romix_rw.tg` → `salsa20`
-- `yescrypt_lib/exports/romix_rw.tg` → `hmac_pbkdf2`
-- `yescrypt_lib/exports/romix_rw.tg` → `pwxform`
-- `yescrypt_lib/exports/romix_rw.tg` → `yescrypt_lib.mix.romix_rw`
-- `yescrypt_lib/exports/salsa20.tg` → `yescrypt_lib.mix.salsa20`
+- `crypt_string.tg` → `yescrypt_lib.format._hex`
+- `crypt_string.tg` → `yescrypt`
+- `crypt_string.tg` → `yescrypt_mcf_params`
+- `crypt_string.tg` → `yescrypt_lib.format.crypt_string`
+- `yescrypt_mcf_params.tg` → `yescrypt_lib.format.yescrypt_mcf_params`
+- `yescrypt.tg` → `sha256`
+- `yescrypt.tg` → `hmac_pbkdf2`
+- `yescrypt.tg` → `romix_rw`
+- `yescrypt.tg` → `yescrypt_lib.kdf.yescrypt`
+- `hmac_pbkdf2.tg` → `sha256`
+- `hmac_pbkdf2.tg` → `yescrypt_lib.kdf.hmac_pbkdf2`
+- `pwxform.tg` → `salsa20`
+- `pwxform.tg` → `yescrypt_lib.mix.pwxform`
+- `romix_classic.tg` → `salsa20`
+- `romix_classic.tg` → `hmac_pbkdf2`
+- `romix_classic.tg` → `yescrypt_lib.mix.romix_classic`
+- `romix_rw.tg` → `salsa20`
+- `romix_rw.tg` → `hmac_pbkdf2`
+- `romix_rw.tg` → `pwxform`
+- `romix_rw.tg` → `yescrypt_lib.mix.romix_rw`
+- `salsa20.tg` → `yescrypt_lib.mix.salsa20`
 - `yescrypt_lib/__init__.tg` → `yescrypt_lib.kdf.yescrypt`
 - `yescrypt_lib/__init__.tg` → `yescrypt_lib.format.crypt_string`

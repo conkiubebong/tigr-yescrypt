@@ -2,7 +2,7 @@
 # Go github.com/openwall/yescrypt-go v1.0.0 (tests/vectors/yescrypt_go.txt) and
 # by glibc/libxcrypt crypt_r (spot values), plus malformed and unsupported input.
 # Run from the repository root:
-#   daomai run --path . --path yescrypt_lib/exports --path <tigr-sha256 dir> tests/test_crypt_string.tg
+#   daomai run --path . --path <tigr-sha256 dir> tests/test_crypt_string.tg
 import fs
 from crypt_string import yescrypt_crypt_bytes, yescrypt_check_bytes, yescrypt_check, yescrypt_verify, yescrypt_parse, yescrypt_make_setting, yescrypt_hash_password, bytes_diff_count, crypt64_encode, crypt64_decode
 from yescrypt_lib.format._hex import hex_to_bytes

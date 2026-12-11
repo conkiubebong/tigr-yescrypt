@@ -26,7 +26,7 @@ daomai install tigr-yescrypt
 
 ## Source layout
 
-The main package is `yescrypt_lib`. Use `from yescrypt_lib import yescrypt_kdf` for the package entry point. The implementation is grouped under `yescrypt_lib/format/`, `yescrypt_lib/kdf/`, `yescrypt_lib/mix/`. The ZIP preserves existing import names through the compatibility entries in `yescrypt_lib/exports/`. For a source checkout, include the repo root and that exports directory in the search paths.
+The main package is `yescrypt_lib`. Use `from yescrypt_lib import yescrypt_kdf` for the package entry point. The implementation is grouped under `yescrypt_lib/format/`, `yescrypt_lib/kdf/`, `yescrypt_lib/mix/`. The ZIP preserves existing import names through the compatibility entries at the repository root (`crypt_string.tg`, `yescrypt.tg` and so on; v0.1.x kept them in ``). For a source checkout, include the repo root in the search paths.
 
 ## Import
 
