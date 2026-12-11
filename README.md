@@ -2,6 +2,19 @@
 
 Compute and verify single-lane yescrypt password hashes and derive keys with classic scrypt or PBKDF2-HMAC-SHA256.
 
+## Capabilities
+
+Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](MODULE_MAP.md#package-entry-points). Dependencies: `tigr-bytesutil`, `tigr-sha256`. Verified targets: Windows x64. See the [install commands and example](#import).
+
+| Task | Public API | Source owner |
+| --- | --- | --- |
+| Create and verify stored yescrypt password hashes | `yescrypt_hash_password`, `yescrypt_verify`, `yescrypt_parse`, `yescrypt_check` | `yescrypt_lib/format/crypt_string.tg` |
+| Derive a single-lane yescrypt key | `yescrypt_kdf` | `yescrypt_lib/kdf/yescrypt.tg` |
+| Derive a key with classic scrypt | `scrypt_classic` from `romix_classic` | `yescrypt_lib/mix/romix_classic.tg` |
+| Compute HMAC-SHA256 or derive a key with PBKDF2 | `hmac_sha256`, `pbkdf2_hmac_sha256` | `yescrypt_lib/kdf/hmac_pbkdf2.tg` |
+
+The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or hash upgrades. Comparison has no constant-time guarantee. The tested Linux x64 native compiler lacks the required unsigned rotate.
+
 ## Install
 
 Run from the consumer project directory.
