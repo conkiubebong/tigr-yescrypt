@@ -4,7 +4,7 @@ Compute and verify single-lane yescrypt password hashes and derive keys with cla
 
 ## Capabilities
 
-Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](MODULE_MAP.md#package-entry-points). Dependencies: `tigr-bytesutil`, `tigr-sha256`. Verified targets: Windows x64. See the [install commands and example](#import).
+Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](MODULE_MAP.md#package-entry-points). Dependencies: `tigr-sha256` v0.3.0 or newer (`tigr-bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [install commands and example](#import).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
@@ -13,15 +13,14 @@ Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [co
 | Derive a key with classic scrypt | `scrypt_classic` from `romix_classic` | `yescrypt_lib/mix/romix_classic.tg` |
 | Compute HMAC-SHA256 or derive a key with PBKDF2 | `hmac_sha256`, `pbkdf2_hmac_sha256` | `yescrypt_lib/kdf/hmac_pbkdf2.tg` |
 
-The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or hash upgrades. Comparison has no constant-time guarantee. The tested Linux x64 native compiler lacks the required unsigned rotate.
+The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or hash upgrades. The final comparison ORs all byte differences with no early exit, but the compiler gives no timing guarantee. Hashes match Go `yescrypt-go` v1.0.0 and glibc/libxcrypt `crypt_r` byte for byte.
 
 ## Install
 
 Run from the consumer project directory.
 
 ```sh
-daomai install tigr-bytesutil-0.1.5
-daomai install tigr-sha256-0.1.2
+daomai install tigr-sha256-0.3.0
 daomai install tigr-yescrypt
 ```
 
@@ -44,9 +43,9 @@ print(yescrypt_check("wrong", stored))
 print(yescrypt_check("demo", "invalid"))
 ```
 
-This prints `0`, `True`, `1` and `2` on separate lines. The example uses a fixed salt and low cost for testing. Applications supply a unique random salt and select a suitable cost. The string helpers support the `$y$` RW flavor `j` with one lane and no ROM or hash upgrades. The comparison has no constant-time guarantee, and the implementation does not wipe key or password buffers.
+This prints `0`, `True`, `1` and `2` on separate lines. The example uses a fixed salt and low cost for testing. Applications supply a unique random salt and select a suitable cost. The string helpers support the `$y$` RW flavor `j` with one lane and no ROM or hash upgrades. The implementation does not wipe key or password buffers.
 
-Build with `daomai build app.tg -o app.exe` on Windows x64. The Linux x64 native backend tested for this release cannot emit the required unsigned 32-bit rotate operation.
+Build with `daomai build app.tg -o app.exe` on Windows x64, or `daomai build app.tg --target linux-x64 -o app` for Linux x64 (v0.2.0 replaced `rotate_left` in Salsa20 by shifts and masks, because the DaoMai 0.2.4 Linux back end rejects `fx_rotl u32`).
 
 ## API reference
 
@@ -148,7 +147,19 @@ Each heading is an import name. See the [module map](MODULE_MAP.md) for source p
 
 ## Verification
 
-`tests/test_kdf_vectors.tg` covers HMAC-SHA256, PBKDF2, classic scrypt and yescrypt reference vectors. The WORM cases exercise a test-only implementation. From an installation project, copy the test beside `app.tg` and build it using `daomai build test_kdf_vectors.tg -o vectors.exe`. The successful test prints `20 passed, 0 failed`.
+From a clean checkout (needs `tigr-sha256` v0.3.0 next to it, or pass `-Sha256`):
+
+```sh
+powershell -NoProfile -ExecutionPolicy Bypass -File tests/run_tests.ps1 -Daomai path\to\daomai.exe
+```
+
+- `tests/test_kdf_vectors.tg`: 20 checks. HMAC-SHA256, PBKDF2, classic scrypt (RFC 7914) and yescrypt reference vectors.
+- `tests/test_crypt_string.tg`: 101 checks. 29 full `crypt` strings made by Go `openwall/yescrypt-go` v1.0.0 (generator `tests/generators/go`), each checked for hashing, verification and rejection of a wrong password; two glibc values; malformed input.
+- Both files were built with `--target linux-x64` and run natively in WSL Debian (all pass), and on Windows x64 (interpreter and native).
+
+## Breaking changes and migration (v0.2.0)
+
+None for importers: every exported name still works. `bytes_diff_count` now returns the OR of the byte differences (0 when equal) instead of their sum. The `tigr-bytesutil` dependency is gone; `crypt_string` still exports `bytes_to_hex` and `hex_to_bytes` (now from `yescrypt_lib/format/_hex.tg`).
 
 The source documents its references to the [Openwall yescrypt implementation](https://github.com/openwall/yescrypt) and the [RustCrypto yescrypt crate](https://github.com/RustCrypto/password-hashes/tree/master/yescrypt). See [MIT](LICENSE-MIT) and [Apache 2.0](LICENSE-APACHE) for the distribution licenses.
 

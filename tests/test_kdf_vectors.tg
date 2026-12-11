@@ -22,7 +22,7 @@
 # combined_and_verified.tg with the same text (the three HMAC/PBKDF2 lines
 # excepted: that tail was never part of the combined file).
 
-from hexcodec import bytes_to_hex
+from yescrypt_lib.format._hex import bytes_to_hex
 from hmac_pbkdf2 import hmac_sha256, pbkdf2_hmac_sha256, pbkdf2_hmac_sha256_into
 from romix_classic import scrypt_classic, smix_classic_into, smix_classic_nloop_into
 from romix_rw import ceil_div

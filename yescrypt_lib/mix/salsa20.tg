@@ -26,7 +26,8 @@
 # Hand-concatenate after sha256.tg (no working multi-file import - gap #2).
 
 def rotl32(x: u32, n: int) -> u32:
-    return x.rotate_left(n)
+    # shifts and masks, not rotate_left: the DaoMai 0.2.4 Linux back end rejects the rotate op
+    return x.wrapping_shl(n) | x.wrapping_shr(32 - n)
 
 def le32_from_bytes(data: list[int], offset: int) -> u32:
     b0 = u32(data[offset])
@@ -61,10 +62,15 @@ def words_to_block_into(words: Array[u32, 16], out: list[int], offset: int) -> N
         i = i + 1
 
 def quarter_round(v: Array[u32, 16], ia: int, ib: int, ic: int, id_: int) -> Array[u32, 16]:
-    v[ib] = v[ib] ^ (v[ia].wrapping_add(v[id_]).rotate_left(7))
-    v[ic] = v[ic] ^ (v[ib].wrapping_add(v[ia]).rotate_left(9))
-    v[id_] = v[id_] ^ (v[ic].wrapping_add(v[ib]).rotate_left(13))
-    v[ia] = v[ia] ^ (v[id_].wrapping_add(v[ic]).rotate_left(18))
+    # Rotations are shifts and masks: the DaoMai 0.2.4 Linux back end rejects rotate_left.
+    t0 = v[ia].wrapping_add(v[id_])
+    v[ib] = v[ib] ^ (t0.wrapping_shl(7) | t0.wrapping_shr(25))
+    t1 = v[ib].wrapping_add(v[ia])
+    v[ic] = v[ic] ^ (t1.wrapping_shl(9) | t1.wrapping_shr(23))
+    t2 = v[ic].wrapping_add(v[ib])
+    v[id_] = v[id_] ^ (t2.wrapping_shl(13) | t2.wrapping_shr(19))
+    t3 = v[id_].wrapping_add(v[ic])
+    v[ia] = v[ia] ^ (t3.wrapping_shl(18) | t3.wrapping_shr(14))
     return v
 
 def double_round(v_in: Array[u32, 16]) -> Array[u32, 16]:

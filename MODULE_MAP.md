@@ -6,7 +6,7 @@ Generated from the current .tg source tree for **tigr-yescrypt**.
 
 ## Capabilities
 
-Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr-bytesutil`, `tigr-sha256`. Verified targets: Windows x64. See the [install commands and example](README.md#import).
+Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr-sha256` v0.3.0 or newer (`tigr-bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [install commands and example](README.md#import).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
@@ -15,7 +15,7 @@ Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [co
 | Derive a key with classic scrypt | `scrypt_classic` from `romix_classic` | `yescrypt_lib/mix/romix_classic.tg` |
 | Compute HMAC-SHA256 or derive a key with PBKDF2 | `hmac_sha256`, `pbkdf2_hmac_sha256` | `yescrypt_lib/kdf/hmac_pbkdf2.tg` |
 
-The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or hash upgrades. Comparison has no constant-time guarantee. The tested Linux x64 native compiler lacks the required unsigned rotate.
+The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or hash upgrades. The final comparison ORs all byte differences with no early exit, but the compiler gives no timing guarantee. Hashes match Go `yescrypt-go` v1.0.0 and glibc/libxcrypt `crypt_r` byte for byte.
 
 ## Source ownership
 

@@ -30,15 +30,14 @@
 # Anything else that the format can express is reported as YC_UNSUPPORTED and
 # is never hashed. See README.md for what was verified against what.
 #
-# NOT constant-time: the final comparison below looks at all 32 bytes, but
-# the interpreter, the list[int] arithmetic and the KDF itself make no
-# timing promises, and nothing here wipes the password or the derived key
-# from memory.
+# The final comparison looks at all 32 bytes with no early exit (it ORs the
+# byte differences), but the compiler, the list[int] arithmetic and the KDF
+# itself make no timing promises, and nothing here wipes the password or the
+# derived key from memory.
 #
-# hexcodec is tigr-bytesutil's and sha256 (used by the KDF) is tigr-sha256's:
-# both directories must be on TIGR_PATH, see README.md.
+# sha256 (used by the KDF) is tigr-sha256's (a dependency).
 
-from hexcodec import bytes_to_hex, hex_to_bytes
+from yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
 from yescrypt import yescrypt_kdf
 from yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
 
@@ -381,8 +380,9 @@ def yescrypt_hash_password_debian_default(password: str, salt: list[int]) -> str
 
 # ---- verification ----
 
-# Number of positions at which two equal-length byte lists differ, or -1 if
-# the lengths differ. Every position is examined; there is no early exit.
+# 0 if two equal-length byte lists are equal, a nonzero value if they differ
+# (the OR of all byte differences), -1 if the lengths differ. Every position is
+# examined; there is no early exit.
 def bytes_diff_count(a: list[int], b: list[int]) -> int:
     n = len(a)
     if n != len(b):
@@ -390,8 +390,7 @@ def bytes_diff_count(a: list[int], b: list[int]) -> int:
     acc = 0
     i = 0
     while i < n:
-        d = a[i] ^ b[i]
-        acc = acc + d
+        acc = acc | (a[i] ^ b[i])
         i = i + 1
     return acc
 
@@ -407,7 +406,7 @@ def yescrypt_check_bytes(password: list[int], stored: str) -> int:
     computed_hex = yescrypt_raw_hash_hex(password, ps.salt_hex, ps.n_log2, ps.r, ps.t)
     computed = hex_to_bytes(computed_hex)
     expected = hex_to_bytes(ps.hash_hex)
-    if bytes_diff_count(computed, expected) == 0:
+    if bytes_diff_count(computed, expected) == 0 and len(computed) == 32:
         return 0
     return 1
 

@@ -1,0 +1,37 @@
+# Hex text helpers used by the crypt-string layer (own copy: since v0.2.0 the
+# module no longer depends on tigr-bytesutil).
+
+HEX_DIGITS: str = "0123456789abcdef"
+
+def bytes_to_hex(data: list[int]) -> str:
+    out: list[str] = []
+    for b in data:
+        out.append(HEX_DIGITS[b >> 4])
+        out.append(HEX_DIGITS[b & 15])
+    return "".join(out)
+
+def hex_nibble(c: str) -> int:
+    o = ord(c)
+    if o >= 48 and o <= 57:
+        return o - 48
+    if o >= 97 and o <= 102:
+        return o - 87
+    if o >= 65 and o <= 70:
+        return o - 55
+    return -1
+
+# Decodes pairs of hex digits; an odd length or a bad digit gives [].
+def hex_to_bytes(s: str) -> list[int]:
+    out: list[int] = []
+    n = len(s)
+    if n % 2 != 0:
+        return out
+    i = 0
+    while i < n:
+        hi = hex_nibble(s[i])
+        lo = hex_nibble(s[i + 1])
+        if hi < 0 or lo < 0:
+            return []
+        out.append(hi * 16 + lo)
+        i = i + 2
+    return out

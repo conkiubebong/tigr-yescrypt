@@ -1,5 +1,5 @@
 # Compatibility entry for crypt_string.
-from hexcodec import bytes_to_hex, hex_to_bytes
+from yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
 from yescrypt import yescrypt_kdf
 from yescrypt_mcf_params import itoa64_char, atoi64_val, encode_u32_param, param_char_count, decode_u32_param
 from yescrypt_lib.format.crypt_string import YC_OK, YC_MISMATCH, YC_MALFORMED, YC_UNSUPPORTED, YC_FLAVOR_RW_DEFAULTS, YC_MAX_SALT_BYTES, YC_HASH_BYTES, YC_HASH_CHARS

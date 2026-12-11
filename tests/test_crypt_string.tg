@@ -1,0 +1,66 @@
+# Known-answer tests of the `$y$` crypt-string layer against vectors made by
+# Go github.com/openwall/yescrypt-go v1.0.0 (tests/vectors/yescrypt_go.txt) and
+# by glibc/libxcrypt crypt_r (spot values), plus malformed and unsupported input.
+# Run from the repository root:
+#   daomai run --path . --path yescrypt_lib/exports --path <tigr-sha256 dir> tests/test_crypt_string.tg
+import fs
+from crypt_string import yescrypt_crypt_bytes, yescrypt_check_bytes, yescrypt_check, yescrypt_verify, yescrypt_parse, yescrypt_make_setting, yescrypt_hash_password, bytes_diff_count, crypt64_encode, crypt64_decode
+from yescrypt_lib.format._hex import hex_to_bytes
+
+class Checker:
+    passed: int
+    failed: int
+    def __init__(self) -> None:
+        self.passed = 0
+        self.failed = 0
+    def check(self, name: str, ok: bool) -> None:
+        if ok:
+            self.passed = self.passed + 1
+        else:
+            self.failed = self.failed + 1
+            print("FAIL " + name)
+
+c = Checker()
+
+def check(name: str, ok: bool) -> None:
+    c.check(name, ok)
+text = fs.read_text("tests/vectors/yescrypt_go.txt")
+n = 0
+for line in text.split("\n"):
+    t = line.replace("\r", "")
+    if len(t) == 0:
+        continue
+    f = t.split("\t")
+    pw = hex_to_bytes(f[0])
+    got = yescrypt_crypt_bytes(pw, f[1])
+    check("crypt " + f[1] + " pw " + f[0], got == f[2])
+    check("check " + f[1] + " pw " + f[0], yescrypt_check_bytes(pw, f[2]) == 0)
+    wrong = pw + [65]
+    check("wrong " + f[1] + " pw " + f[0], yescrypt_check_bytes(wrong, f[2]) == 1)
+    n = n + 1
+print("go vectors: " + str(n))
+
+# glibc spot values (see tigr-crypt tests/vectors/glibc.txt).
+check("glibc empty j76", yescrypt_crypt_bytes([], "$y$j76$abcdefgh") == "$y$j76$abcdefgh$kQRJPwh3IlPCaLpB8I1GK9tqRoj9S4vTTLdWjUIRUx5")
+check("glibc empty j75", yescrypt_crypt_bytes([], "$y$j75$saltsaltsalt") == "$y$j75$saltsaltsalt$36ieO/Wps9Q0I3s4JCc6Su2Lc0OcF2OD08IhFp95JQA")
+
+good = "$y$j76$abcdefgh$kQRJPwh3IlPCaLpB8I1GK9tqRoj9S4vTTLdWjUIRUx5"
+check("verify ok", yescrypt_verify("", good))
+check("verify wrong", not yescrypt_verify("x", good))
+check("status malformed 1", yescrypt_check("", "$y$j76$abcdefgh$short") == 2)
+check("status malformed 2", yescrypt_check("", "$1$abc$def") == 2)
+check("status malformed 3", yescrypt_check("", "") == 2)
+check("setting only is malformed", yescrypt_check("", "$y$j76$abcdefgh") == 2)
+check("bytes_diff_count equal", bytes_diff_count([1, 2, 3], [1, 2, 3]) == 0)
+check("bytes_diff_count differ", bytes_diff_count([1, 2, 3], [1, 2, 4]) != 0)
+check("bytes_diff_count length", bytes_diff_count([1, 2], [1, 2, 3]) == -1)
+check("make_setting j9T", yescrypt_make_setting(12, 32, 0, [0, 0, 0, 0, 0, 0, 0, 0, 0]) == "$y$j9T$............")
+check("hash_password roundtrip", yescrypt_verify("demo", yescrypt_hash_password("demo", 2, 1, 0, [1, 2, 3, 4])))
+check("crypt64 roundtrip", crypt64_decode(crypt64_encode([1, 2, 3, 4, 5]), 64) == [1, 2, 3, 4, 5])
+
+print("passed " + str(c.passed) + " failed " + str(c.failed))
+import sys
+if c.failed > 0:
+    print("RESULT: FAIL")
+    sys.exit(1)
+print("RESULT: OK")
