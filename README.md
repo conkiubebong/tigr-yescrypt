@@ -1,6 +1,6 @@
 # tigr-yescrypt
 
-Yescrypt password hashing and key derivation for Tigr: produces and verifies the `$y$` crypt-string format used by Debian and other Linux systems. Also exposes the raw `yescrypt_kdf` for direct key derivation. Works on Windows and Linux.
+Yescrypt for Tigr: create and verify the `$y$` password strings used in Linux `/etc/shadow`, derive yescrypt keys, and derive keys with classic scrypt or PBKDF2-HMAC-SHA256. Single lane only. Tested on Windows x64 and Linux x64.
 
 ## Install
 
@@ -11,57 +11,29 @@ daomai install tigr-yescrypt
 ## Quick start
 
 ```tigr
-import yescrypt_lib
+from yescrypt_lib import yescrypt_hash_password, yescrypt_verify
 
-# Hash a password (supply 16 random salt bytes)
-salt: list[int] = get_random_bytes(16)
-stored: str = yescrypt_lib.yescrypt_hash_password("hunter2", 12, 32, 0, salt)
-# stored looks like: $y$j9T$<salt>$<hash>
+def main() -> None:
+    # use 16 fresh random bytes for every password; this library has no random source
+    salt: list[int] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16]
+    stored: str = yescrypt_hash_password("hunter2", 12, 32, 0, salt)
+    print(stored)                                 # $y$j9T$<salt>$<hash>
+    print(yescrypt_verify("hunter2", stored))     # True
 
-# Verify a password against a stored string
-ok: bool = yescrypt_lib.yescrypt_verify("hunter2", stored)
-
-# Low-level KDF
-password_bytes: list[int] = [104, 117, 110, 116, 101, 114, 50]
-key: list[int] = yescrypt_lib.yescrypt_kdf(password_bytes, salt, 4096, 32, 0, 32)
+main()
 ```
 
-## API
+Build it natively (`daomai build -o app.exe app.tg`): this cost is very slow under `daomai run`.
 
-### `yescrypt_kdf(passwd: list[int], salt: list[int], n: int, r: int, t_cost: int, dklen: int) -> list[int]`
-Raw yescrypt KDF. `n` is the CPU/memory cost (must be a power of two), `r` the block size factor, `t_cost` the time cost multiplier, `dklen` the output length in bytes. `p` is always 1; `g` and NROM are not supported.
+## Imports
 
-### `yescrypt_hash_password(password: str, n_log2: int, r: int, t: int, salt: list[int]) -> str`
-Hash `password` and return the full `$y$` crypt string. `n_log2` is `log2(N)`, e.g. `12` for `N=4096`. Returns `""` on unsupported parameters.
+| Import | Gives | Page |
+|---|---|---|
+| `yescrypt_lib` | `yescrypt_hash_password`, `yescrypt_verify`, `yescrypt_kdf` | [Password strings](yescrypt/docs/passwords.md), [KDF](yescrypt/docs/kdf.md) |
+| `crypt_string` | the whole `$y$` layer: parse, check with status, `crypt(3)` style | [Password strings](yescrypt/docs/passwords.md) |
+| `yescrypt` | `yescrypt_kdf` and the steps it is built from | [KDF](yescrypt/docs/kdf.md) |
+| `romix_classic` | classic scrypt | [scrypt, PBKDF2, HMAC](yescrypt/docs/scrypt-pbkdf2.md) |
+| `hmac_pbkdf2` | HMAC-SHA256 and PBKDF2 | [scrypt, PBKDF2, HMAC](yescrypt/docs/scrypt-pbkdf2.md) |
+| `yescrypt_mcf_params`, `romix_rw`, `pwxform`, `salsa20` | building blocks | [Building blocks](yescrypt/docs/internals.md) |
 
-### `yescrypt_hash_password_debian_default(password: str, salt: list[int]) -> str`
-Hash with Debian's default parameters (`$y$j9T$…`: N=4096, r=32, t=0).
-
-### `yescrypt_verify(password: str, stored: str) -> bool`
-Return `True` only when `stored` is a well-formed, supported `$y$` string and `password` matches it. Malformed or unsupported input returns `False`.
-
-### `yescrypt_check(password: str, stored: str) -> int`
-Like `yescrypt_verify` but returns a status code: `YC_OK` (0), `YC_MISMATCH` (1), `YC_MALFORMED` (2), or `YC_UNSUPPORTED` (3).
-
-### `yescrypt_parse(stored: str) -> YescryptSetting`
-Parse a `$y$` crypt string without hashing. Inspect `.status`, `.reason`, and the decoded parameters.
-
-### `yescrypt_crypt(password: str, setting: str) -> str`
-`crypt(3)`-style interface: `setting` is `$y$<params>$<salt>` or a full stored string; returns the full `$y$` string or `""` on error.
-
-### `YescryptSetting`
-Result of `yescrypt_parse`: `status`, `reason`, `flavor`, `n_log2`, `r`, `p`, `t`, `g`, `nrom_log2`, `setting`, `salt_hex`, `hash_hex`.
-
-### Status constants
-`YC_OK`, `YC_MISMATCH`, `YC_MALFORMED`, `YC_UNSUPPORTED`.
-
-## Platform support
-
-| Platform | Status |
-|----------|--------|
-| Windows x64 | ✅ |
-| Linux x64 | ✅ |
-| Android ARM64 | ❌ |
-
-## License
-MIT or Apache-2.0 — see LICENSE files.
+Full index: [yescrypt/docs/README.md](yescrypt/docs/README.md). Licence: MIT or Apache-2.0.

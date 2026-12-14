@@ -2,11 +2,11 @@
 
 Generated from the current .tg source tree for **tigr-yescrypt**.
 
-- Distribution/import identifiers: `crypt_string, hmac_pbkdf2, pwxform, romix_classic, romix_rw, salsa20, yescrypt, yescrypt_mcf_params`
+- Distribution/import identifiers: `yescrypt_lib, crypt_string, hmac_pbkdf2, pwxform, romix_classic, romix_rw, salsa20, yescrypt, yescrypt_mcf_params`
 
 ## Capabilities
 
-Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr-sha256` v0.3.0 or newer (`tigr-bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [install commands and example](README.md#import).
+Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr-sha256` v0.3.0 or newer (`tigr-bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [documentation](docs/README.md).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
@@ -31,12 +31,17 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 - `yescrypt_lib/__init__.tg`
 - `crypt_string.tg`
 - `yescrypt_mcf_params.tg`
-- `yescrypt.tg`
+- `yescrypt/__init__.tg`
 - `hmac_pbkdf2.tg`
 - `pwxform.tg`
 - `romix_classic.tg`
 - `romix_rw.tg`
 - `salsa20.tg`
+
+## Documentation and tests
+
+- `yescrypt/docs/`: user documentation; [index](docs/README.md).
+- `tests/`: run `tests/run_tests.ps1`.
 
 ## Public API
 
@@ -114,7 +119,7 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 - `yescrypt_lib` → `yescrypt_lib/__init__.tg`
 - `crypt_string` → `crypt_string.tg`
 - `yescrypt_mcf_params` → `yescrypt_mcf_params.tg`
-- `yescrypt` → `yescrypt.tg`
+- `yescrypt` → `yescrypt/__init__.tg`
 - `hmac_pbkdf2` → `hmac_pbkdf2.tg`
 - `pwxform` → `pwxform.tg`
 - `romix_classic` → `romix_classic.tg`
@@ -141,10 +146,10 @@ The password-string API supports `$y$` RW flavor `j`, one lane and no ROM or has
 - `crypt_string.tg` → `yescrypt_mcf_params`
 - `crypt_string.tg` → `yescrypt_lib.format.crypt_string`
 - `yescrypt_mcf_params.tg` → `yescrypt_lib.format.yescrypt_mcf_params`
-- `yescrypt.tg` → `sha256`
-- `yescrypt.tg` → `hmac_pbkdf2`
-- `yescrypt.tg` → `romix_rw`
-- `yescrypt.tg` → `yescrypt_lib.kdf.yescrypt`
+- `yescrypt/__init__.tg` → `sha256`
+- `yescrypt/__init__.tg` → `hmac_pbkdf2`
+- `yescrypt/__init__.tg` → `romix_rw`
+- `yescrypt/__init__.tg` → `yescrypt_lib.kdf.yescrypt`
 - `hmac_pbkdf2.tg` → `sha256`
 - `hmac_pbkdf2.tg` → `yescrypt_lib.kdf.hmac_pbkdf2`
 - `pwxform.tg` → `salsa20`
