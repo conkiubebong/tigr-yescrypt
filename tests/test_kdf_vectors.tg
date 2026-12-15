@@ -1,6 +1,6 @@
 # Known-answer tests of the KDF layers, run against the SPLIT modules through
 # imports (hmac_pbkdf2.tg, romix_classic.tg, romix_rw.tg, yescrypt.tg, and
-# through them tigr-sha256's sha256.tg). These are the checks that used to be
+# through them tigr_sha256's sha256.tg). These are the checks that used to be
 # runnable only by hand-concatenating the dot-prefixed `*_test_tail.tg` files
 # onto the library text (which is what combined_and_verified.tg is). Vectors,
 # labels and expected values are copied unchanged from those tails:
@@ -12,10 +12,10 @@
 #   .yescrypt_rw_test_tail.tg     11 RW lines from Openwall's TESTS-OK
 #
 # Not here: .yescrypt_rw_prehash_slow_test_tail.tg (about 2 minutes) and the
-# two SHA-256 NIST lines (in test_crypt_string.tg and tigr-sha256's own
+# two SHA-256 NIST lines (in test_crypt_string.tg and tigr_sha256's own
 # test_vectors.tg).
 #
-# Run (TIGR_PATH must list tigr-bytesutil and tigr-sha256, see README.md):
+# Run (TIGR_PATH must list tigr_bytesutil and tigr_sha256, see README.md):
 #   tigr run test_kdf_vectors.tg      ends "test_kdf_vectors: 20 passed, 0 failed"
 #
 # Every "... match: True" line and the hex line after it are also printed by

@@ -6,8 +6,8 @@
 # against its TESTS-OK vectors - see README.md.
 #
 # 2026-12-02: dependencies are imported, so "from yescrypt import
-# yescrypt_kdf" is enough to get the whole KDF. SHA-256 is tigr-sha256's
-# sha256.tg and the hex/byte helpers are tigr-bytesutil's; both directories
+# yescrypt_kdf" is enough to get the whole KDF. SHA-256 is tigr_sha256's
+# sha256.tg and the hex/byte helpers are tigr_bytesutil's; both directories
 # must be on TIGR_PATH (see README.md). This directory has no copies of them.
 
 from sha256 import sha256
@@ -18,7 +18,7 @@ from romix_rw import smix_rw_single_lane
 # the byte string only for ASCII text, which is all it is used for: the fixed
 # labels below ("yescrypt", "yescrypt-prehash", "Client Key") and ASCII test
 # inputs. Passwords go through crypt_string.tg's utf8_bytes instead. This was
-# `str_to_bytes` in this directory's former private sha256.tg; tigr-sha256
+# `str_to_bytes` in this directory's former private sha256.tg; tigr_sha256
 # has no such helper, and a code-point function is not a general-purpose
 # "string to bytes", so it stays here under a library-prefixed name.
 def yescrypt_ascii_bytes(s: str) -> list[int]:

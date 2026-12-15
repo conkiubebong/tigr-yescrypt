@@ -35,7 +35,7 @@
 # itself make no timing promises, and nothing here wipes the password or the
 # derived key from memory.
 #
-# sha256 (used by the KDF) is tigr-sha256's (a dependency).
+# sha256 (used by the KDF) is tigr_sha256's (a dependency).
 
 from yescrypt_lib.format._hex import bytes_to_hex, hex_to_bytes
 from yescrypt import yescrypt_kdf

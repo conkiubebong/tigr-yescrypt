@@ -1,5 +1,5 @@
 # Hex text helpers used by the crypt-string layer (own copy: since v0.2.0 the
-# module no longer depends on tigr-bytesutil).
+# module no longer depends on tigr_bytesutil).
 
 HEX_DIGITS: str = "0123456789abcdef"
 
