@@ -1,5 +1,5 @@
 {
-  "name": "tigr-yescrypt",
+  "name": "tigr_yescrypt",
   "description": "Compute single-lane yescrypt password hashes and derive keys with scrypt or PBKDF2-HMAC-SHA256.",
   "latest": "v0.2.0",
   "versions": {

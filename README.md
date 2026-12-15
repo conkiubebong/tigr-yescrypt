@@ -1,11 +1,11 @@
-# tigr-yescrypt
+# tigr_yescrypt
 
 Yescrypt for Tigr: create and verify the `$y$` password strings used in Linux `/etc/shadow`, derive yescrypt keys, and derive keys with classic scrypt or PBKDF2-HMAC-SHA256. Single lane only. Tested on Windows x64 and Linux x64.
 
 ## Install
 
 ```
-daomai install tigr-yescrypt
+daomai install tigr_yescrypt
 ```
 
 ## Quick start

@@ -1,4 +1,4 @@
-# tigr-yescrypt documentation
+# tigr_yescrypt documentation
 
 - [Password strings](passwords.md): create, verify and parse `$y$` strings.
 - [Key derivation](kdf.md): `yescrypt_kdf`.
@@ -17,7 +17,7 @@ Build programs that use real password costs natively with `daomai build`. In one
 
 ## Dependencies
 
-`tigr-sha256` v0.3.0 or newer.
+`tigr_sha256` v0.3.0 or newer.
 
 ## Where the code is
 

@@ -1,12 +1,12 @@
 # Module map
 
-Generated from the current .tg source tree for **tigr-yescrypt**.
+Generated from the current .tg source tree for **tigr_yescrypt**.
 
 - Distribution/import identifiers: `yescrypt_lib, crypt_string, hmac_pbkdf2, pwxform, romix_classic, romix_rw, salsa20, yescrypt, yescrypt_mcf_params`
 
 ## Capabilities
 
-Install with `daomai install tigr-yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr-sha256` v0.3.0 or newer (`tigr-bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [documentation](docs/README.md).
+Install with `daomai install tigr_yescrypt`. Imports: `yescrypt_lib` and the [compatibility imports](#package-entry-points). Dependencies: `tigr_sha256` v0.3.0 or newer (`tigr_bytesutil` is no longer needed). Verified targets: Windows x64 and Linux x64 (native build with `--target linux-x64`, run in WSL Debian). See the [documentation](docs/README.md).
 
 | Task | Public API | Source owner |
 | --- | --- | --- |
