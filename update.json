@@ -1,7 +1,7 @@
 {
   "name": "tigr_yescrypt",
   "description": "Compute single-lane yescrypt password hashes and derive keys with scrypt or PBKDF2-HMAC-SHA256.",
-  "latest": "v0.2.0",
+  "latest": "v0.3.0",
   "versions": {
     "v0.1.2": {
       "dependencies": {
@@ -19,6 +19,14 @@
       "dependencies": {
         "tigr-sha256": "v0.3.0"
       }
+    },
+    "v0.3.0": {
+      "url": "https://github.com/conkiubebong/tigr_yescrypt/releases/download/v0.3.0/tigr_yescrypt-v0.3.0.zip",
+      "sha256": "c3d8ab91dc793dff25486bec487eb2e906f5e220ec3adba8b6eeaf29c640c976",
+      "date": "2026-12-15",
+      "dependencies": {
+        "tigr_sha256": "v0.4.0"
+      }
     }
   },
   "imports": [
@@ -33,7 +41,6 @@
     "yescrypt_mcf_params"
   ],
   "verified_targets": [
-    "windows-x64",
-    "linux-x64"
+    "windows-x64"
   ]
 }
