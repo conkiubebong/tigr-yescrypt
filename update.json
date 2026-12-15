@@ -1,6 +1,10 @@
 {
   "name": "tigr_yescrypt",
   "description": "Compute single-lane yescrypt password hashes and derive keys with scrypt or PBKDF2-HMAC-SHA256.",
+  "summary": "Create and verify yescrypt $y$ password hashes as used in Linux /etc/shadow; derive keys with yescrypt, scrypt or PBKDF2-HMAC-SHA256; single lane only.",
+  "domain": "crypto",
+  "use_when": "Use it to hash or verify passwords and derive keys from passwords; it is deliberately slow and memory-hard.",
+  "keywords": ["yescrypt", "scrypt", "pbkdf2", "password hash", "kdf", "shadow", "$y$", "key derivation"],
   "latest": "v0.3.0",
   "versions": {
     "v0.1.2": {
